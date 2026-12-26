@@ -244,7 +244,7 @@ pub(super) fn coordinate(
     if plan.fired.is_none()
         && ((bombers > 0
             && enough
-            && staged == bombers
+            && wave_ready(staged, bombers, needed(cover), age)
             && (guns < 2 || armed >= 2 || close || jet_support || age >= 450))
             || (armed >= 2 && (bombers == 0) && (armed == guns || age >= 180)))
     {
@@ -276,4 +276,18 @@ pub(super) fn coordinate(
     main.retain(|u| !orders.held(u.id));
     naval.retain(|u| !orders.held(u.id));
     state.barrage = Some(plan);
+}
+
+// New bombers may keep joining after the first group has reached its
+// launch points. A late reinforcement must not reset a ready wave.
+fn wave_ready(staged: usize, total: usize, required: usize, age: u32) -> bool {
+    staged == total || (age >= 450 && staged >= required)
+}
+
+#[test]
+fn late_reinforcements_do_not_hold_a_ready_bomber_wave() {
+    assert!(!wave_ready(2, 3, 3, 600));
+    assert!(!wave_ready(3, 4, 3, 449));
+    assert!(wave_ready(3, 4, 3, 450));
+    assert!(wave_ready(2, 2, 3, 10)); // the caller still checks support
 }
