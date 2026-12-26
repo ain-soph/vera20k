@@ -403,8 +403,22 @@ fn try_chronosphere(
         return Vec::new();
     };
 
-    if squad_ids.len() >= 3 && allied::await_curtain(sim, rules, view, state) {
+    if squad_ids.len() >= 3
+        && !view.contacts().any(|e| {
+            profiles.get(e.type_id).is_some_and(|p| {
+                let range = p.ground_range.clamp(0, 512);
+                range > 0 && distance_sq(src, e.cell) <= (range + 2).pow(2)
+            })
+        })
+        && allied::await_curtain(sim, rules, view, state)
+    {
         for &id in &squad_ids {
+            if view.unit(id).is_some_and(|u| {
+                matches!(u.mission, Some(MissionType::Move | MissionType::Attack))
+            }) {
+                orders.push([Command::Stop { entity_id: id }]);
+                state.orders.remove(&id);
+            }
             orders.hold(id);
         }
         return squad_ids;
