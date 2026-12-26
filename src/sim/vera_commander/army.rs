@@ -62,6 +62,7 @@ mod escorts;
 mod orders;
 pub(crate) use orders::Orders;
 pub(crate) mod obstacles;
+pub(super) mod oil_post;
 mod recovery;
 pub(crate) mod reach;
 pub(crate) mod spy_watch;
@@ -1357,6 +1358,9 @@ pub(crate) fn think_keeping(
     state
         .unreachable
         .retain(|id| memory.objects.contains_key(id));
+    if tuning.next_gen {
+        oil_post::defend(sim, view, state, orders);
+    }
     let resting = if tuning.next_gen {
         recovery::pull_back(sim, rules, view, profiles, state, orders)
     } else {
@@ -1684,6 +1688,7 @@ pub(crate) fn think_keeping(
     let producers: Vec<u64> = view
         .own
         .iter()
+        .filter(|b| !tuning.next_gen || !oil_post::local(sim, view, profiles, b))
         .filter(|object| {
             profiles.get(object.type_id).is_some_and(|p| {
                 matches!(

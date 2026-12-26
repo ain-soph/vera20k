@@ -1918,6 +1918,13 @@ fn think_with_cache(
         Some(&roster),
     );
     plan.reserve = situation.building_reserve;
+    if controls_forces && tuning.next_gen && factories.barracks > 1
+        && !module_claims(sim.houses(), sim.ext_modules(), owner, vera20k_wasm_ext_abi::DOMAIN_PRODUCTION)
+    {
+        let mut local = army::Orders::new(owner, sim.session().tick(), frame);
+        army::oil_post::train(sim, rules, &view, profiles, &roster, &state.army, &mut plan, &mut local);
+        groups.extend(local.into_groups());
+    }
     let tops = |plan: &Plan| {
         (
             plan.unit.first().copied(),
