@@ -92,10 +92,12 @@ pub(super) fn strike_air(
         .copied()
         .filter(|unit| unit.ammo_full && !unit.airborne)
         .collect();
-    let min_ready = if tuning.group_forces {
-        ready.len() * 3 < strike.len() * 2
-    } else {
-        ready.len() * 2 < strike.len()
+    let below_quota = |count: usize| {
+        if tuning.group_forces {
+            count * 3 < strike.len() * 2
+        } else {
+            count * 2 < strike.len()
+        }
     };
     // Where its fliers were lost lately (`AirLessons=`): its strikes keep
     // away, go only all together, and need better odds by a step a mark.
@@ -104,7 +106,7 @@ pub(super) fn strike_air(
     } else {
         Vec::new()
     };
-    if (min_ready && !tuning.next_gen)
+    if (below_quota(ready.len()) && !tuning.next_gen)
         || ready.is_empty()
         || (!marks.is_empty() && ready.len() < strike.len())
     {
@@ -236,7 +238,7 @@ pub(super) fn strike_air(
         let Some(((tier, _), target, safe)) = best else {
             break;
         };
-        if min_ready && (!safe || tier < 2) {
+        if below_quota(ready.len()) && (!safe || tier < 2) {
             break;
         }
         if tuning.next_gen
@@ -412,10 +414,12 @@ fn strike_by_ways(
         .copied()
         .filter(|unit| unit.ammo_full && !unit.airborne)
         .collect();
-    let min_ready = if tuning.group_forces {
-        ready.len() * 3 < strike.len() * 2
-    } else {
-        ready.len() * 2 < strike.len()
+    let below_quota = |count: usize| {
+        if tuning.group_forces {
+            count * 3 < strike.len() * 2
+        } else {
+            count * 2 < strike.len()
+        }
     };
     // Where its fliers were lost lately (`AirLessons=`): its strikes keep
     // away, go only all together, and need better odds by a step a mark.
@@ -424,7 +428,7 @@ fn strike_by_ways(
     } else {
         Vec::new()
     };
-    if (min_ready && !tuning.next_gen)
+    if (below_quota(ready.len()) && !tuning.next_gen)
         || ready.is_empty()
         || (!marks.is_empty() && ready.len() < strike.len())
     {
@@ -447,7 +451,7 @@ fn strike_by_ways(
             .turns
             .first()
             .is_none_or(|&turn| turn == plan.target.cell);
-        if min_ready && (!direct || !plan.lethal || plan.loss > 0) {
+        if below_quota(ready.len()) && (!direct || !plan.lethal || plan.loss > 0) {
             break;
         }
         if tuning.next_gen && !plan.lethal && strike.iter().any(|j| !j.airborne && !j.ammo_full) {

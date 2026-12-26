@@ -782,6 +782,29 @@ fn independent_flights_wait_for_pairs_and_share_kills() {
 }
 
 #[test]
+fn a_remaining_jet_waits_for_help_after_a_lethal_split() {
+    for air_routes in [false, true] {
+        let tuning = BrainTuning {
+            next_gen: true,
+            group_forces: true,
+            air_routes,
+            ..Default::default()
+        };
+        let mut a = arena(&[(1, (40, 40)), (2, (41, 40))]);
+        a.sees(10, "TANK", (45, 40));
+        a.sees(11, "TANK", (65, 40));
+        a.view.seen[0].hp = 300;
+        a.view.seen[1].hp = 500;
+        let targets: Vec<_> = a.strike(&tuning, &mut ArmyState::default()).into_iter()
+            .filter_map(|order| match order {
+                Command::Attack { target_id, .. } => Some(target_id),
+                _ => None,
+            }).collect();
+        assert_eq!(targets, [10]);
+    }
+}
+
+#[test]
 fn cancelled_split_jet_keeps_its_own_target_on_the_way_home() {
     let mut a = arena(&[(1, (10, 10)), (2, (11, 10))]);
     a.sees(50, "TANK", (100, 100));

@@ -344,7 +344,9 @@ pub(super) fn fly(
     for &unit in strike.iter().filter(|unit| !unit.airborne) {
         if state.orders.get(&unit.id).is_some_and(|last| {
             matches!(last.kind, STRIKE_MOVE | STRIKE_ATTACK)
-                && (!unit.ammo_full || view.frame.saturating_sub(last.frame) >= 60)
+                && (!unit.ammo_full
+                    || (view.frame.saturating_sub(last.frame) >= 60
+                        && !matches!(unit.mission, Some(MissionType::Attack | MissionType::Move))))
         }) {
             state.orders.remove(&unit.id);
         }
