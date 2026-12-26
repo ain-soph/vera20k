@@ -42,6 +42,62 @@ fn deck_of(sim: &Simulation, cell: (u16, u16)) -> Vec<(u16, u16)> {
     deck
 }
 
+// A high bridge has a separate deck. Only a solid low span between
+// distinct water components can open a new sea route.
+fn low_span(sim: &Simulation, cell: (u16, u16)) -> bool {
+    sim.resolved_terrain().and_then(|map| map.cell(cell.0, cell.1))
+        .and_then(|at| at.bridge_layer.as_ref())
+        .is_some_and(|layer| layer.direction == crate::map::resolved_terrain::BridgeDirection::Low)
+}
+
+fn joins_water(here: ZoneId, a: ZoneId, b: ZoneId) -> Option<ZoneId> {
+    if a == ZONE_INVALID || b == ZONE_INVALID || a == b { return None; }
+    if here == a { Some(b) } else if here == b { Some(a) } else { None }
+}
+
+#[test]
+fn a_channel_requires_two_separate_seas_including_the_ships_own() {
+    assert_eq!(joins_water(1,1,2), Some(2));
+    assert_eq!(joins_water(2,1,2), Some(1));
+    assert_eq!(joins_water(1,1,1), None);
+    assert_eq!(joins_water(3,1,2), None);
+    assert_eq!(joins_water(1,1,ZONE_INVALID), None);
+}
+
+fn channel(
+    sim: &Simulation, profiles: &Profiles, ships: &[&Own], goal: (u16,u16),
+) -> Option<(u16,u16)> {
+    if !sim.session().game_options().bridges_destroyable { return None; }
+    let water = sim.zone_grid()?.map_for(MovementZone::Water)?;
+    for &ship in ships.iter().filter(|u| u.kind == Kind::Naval) {
+        let Some(gun) = profiles.get(ship.type_id) else {continue};
+        if gun.bridge_blow <= 0 || !gun.hits_ground() {continue;}
+        let Some(sea) = reach_at(sim, MovementZone::Water, ship.cell) else {continue};
+        let r = gun.ground_range.clamp(1, 24) as i16;
+        if reaches(sim, sea, goal, i32::from(r)) {continue;}
+        for dx in -r..=r {
+            for dy in -r..=r {
+                if dx*dx + dy*dy > r*r {continue;}
+                let at = (ship.cell.0.saturating_add_signed(dx),ship.cell.1.saturating_add_signed(dy));
+                if !low_span(sim, at) { continue; }
+                for (x,y) in [(1i16,0i16),(0,1)] {
+                    let offset = |d:i16| (at.0.saturating_add_signed(x*d), at.1.saturating_add_signed(y*d));
+                    if !low_span(sim, offset(-1)) || !low_span(sim, offset(1)) {continue;}
+                    let side = |d| {
+                        let cell = offset(d);
+                        water.zone_at(cell.0, cell.1, MovementLayer::Ground)
+                    };
+                    let Some(other) = joins_water(sea.component(), side(-2), side(2)) else {continue};
+                    if reaches(sim, Reach::new(MovementZone::Water, other), goal, i32::from(r)) {
+                        return Some(at);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Whether its land army at `home` (of `reach`) reaches the enemy at `to`
 /// as well without the bridge of `deck`: by a way at most half as long
 /// again, or it reaches the enemy no way by land at all.
@@ -89,7 +145,7 @@ pub(super) fn blow_bridges(
         .blown
         .retain(|&(_, at)| frame.saturating_sub(at) < BLOWN_FRAMES);
     if let Some((cell, from)) = state.blowing {
-        if !deck_at(sim, cell) {
+        if !deck_at(sim, cell) && !low_span(sim, cell) {
             log.push(format!(
                 "the bridge at {:?} fell under its fire after {} frames",
                 cell,
@@ -129,6 +185,12 @@ pub(super) fn blow_bridges(
         cease_fire(state, orders, units, &[]);
         return;
     };
+    let channel = if bridges.is_empty() && (state.blowing.is_some() || frame % 180 < 30) {
+        channel(sim, profiles, units, to)
+    } else { None };
+    if let Some(cell) = channel {
+        bridges.push((deck_of(sim, cell), 0, vec![cell]));
+    }
     // Why it stops firing on the bridge it fired on, should it stop.
     let mut why = "no enemy it sees stands on it";
     for (deck, worth, cells) in bridges {
@@ -150,7 +212,12 @@ pub(super) fn blow_bridges(
             skip("its own units stand on it");
             continue;
         }
-        if worth
+        let passage = channel.filter(|at| deck.contains(at));
+        if let Some(at) = passage
+            && (view.own.iter().any(|u| distance_sq(u.cell, at) <= 16)
+                || view.allies.iter().any(|u| distance_sq(u.cell, at) <= 16))
+        { continue; }
+        if passage.is_none() && worth
             < if firing.is_some() {
                 BLOW_KEEP
             } else {
@@ -166,7 +233,7 @@ pub(super) fn blow_bridges(
             (cells.iter().map(|cell| i64::from(cell.0)).sum::<i64>() / count) as u16,
             (cells.iter().map(|cell| i64::from(cell.1)).sum::<i64>() / count) as u16,
         );
-        let Some(target) = firing.or_else(|| {
+        let Some(target) = passage.or(firing).or_else(|| {
             deck.iter()
                 .copied()
                 .min_by_key(|&cell| (distance_sq(cell, middle), cell))
@@ -207,6 +274,9 @@ pub(super) fn blow_bridges(
         }
         cease_fire(state, orders, units, &shooters);
         orders.fire_at_cell(state, &shooters, target);
+        for ship in shooters.iter().filter(|u| u.kind == Kind::Naval) {
+            orders.hold(ship.id);
+        }
         return;
     }
     stop_blowing(state, frame, why, log);
@@ -242,7 +312,14 @@ fn cease_fire(state: &mut ArmyState, orders: &mut Orders<'_>, units: &[&Own], ke
         .collect();
     if !firing.is_empty() {
         let post = state.rally;
-        orders.move_to(state, &firing, post);
+        for unit in &firing {
+            if unit.kind == Kind::Naval {
+                orders.push([Command::Stop { entity_id: unit.id }]);
+                state.orders.remove(&unit.id);
+            } else {
+                orders.move_to(state, &[*unit], post);
+            }
+        }
     }
 }
 
