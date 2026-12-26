@@ -437,9 +437,9 @@ impl Simulation {
         use Command::*;
         let valid = |target: &Option<crate::sim::combat::TargetKind>| !matches!(target, Some(Cell(x,y)) if *x >= 512 || *y >= 512);
         let domain = match &c.payload {
-            CancelProductionByType { .. } | SellBuilding { .. } => {
-                DOMAIN_FORCES | DOMAIN_PRODUCTION
-            }
+            CancelProductionByType { .. }
+            | SellBuilding { .. }
+            | TogglePrimaryFactory { .. } => DOMAIN_FORCES | DOMAIN_PRODUCTION,
             Move {
                 target_rx,
                 target_ry,
@@ -1236,6 +1236,10 @@ mod tests {
             );
             assert_eq!(
                 allows(Command::SellBuilding { entity_id: 1 }),
+                domain == DOMAIN_SUPER_WEAPONS,
+            );
+            assert_eq!(
+                allows(Command::TogglePrimaryFactory { entity_id: 1 }),
                 domain == DOMAIN_SUPER_WEAPONS,
             );
             assert_eq!(
