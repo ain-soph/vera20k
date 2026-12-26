@@ -45,9 +45,25 @@ fn deck_of(sim: &Simulation, cell: (u16, u16)) -> Vec<(u16, u16)> {
 // A high bridge has a separate deck. Only a solid low span between
 // distinct water components can open a new sea route.
 fn low_span(sim: &Simulation, cell: (u16, u16)) -> bool {
-    sim.resolved_terrain().and_then(|map| map.cell(cell.0, cell.1))
-        .and_then(|at| at.bridge_layer.as_ref())
-        .is_some_and(|layer| layer.direction == crate::map::resolved_terrain::BridgeDirection::Low)
+    // The direction metadata survives collapse. Read the live overlay,
+    // just as the damage dispatcher does for both ordinary bridge families.
+    let overlay = sim.overlay_grid().and_then(|grid| grid.cell(cell.0, cell.1).overlay_id);
+    standing_span(overlay)
+}
+
+fn standing_span(overlay: Option<u16>) -> bool {
+    use crate::sim::bridge_state::{ordinary, ramp_repair::Family};
+    overlay.is_some_and(|id| ordinary::standing(i32::from(id), Family::Low)
+        || ordinary::standing(i32::from(id), Family::High))
+}
+
+#[test]
+fn collapsed_wood_and_concrete_overlays_end_the_breach() {
+    for (standing, collapsed) in [(80,100),(89,101),(211,231),(220,232)] {
+        assert!(standing_span(Some(standing)));
+        assert!(!standing_span(Some(collapsed)));
+    }
+    assert!(!standing_span(None));
 }
 
 fn joins_water(here: ZoneId, a: ZoneId, b: ZoneId) -> Option<ZoneId> {
