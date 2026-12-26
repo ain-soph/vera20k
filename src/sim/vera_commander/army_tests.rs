@@ -1756,7 +1756,7 @@ fn multi_tactics_spy_falls_back_to_unguarded_target_when_top_target_has_dog() {
          [MakeupKit]\nDamage=1\nROF=100\nRange=-2\nWarhead=AP\nProjectile=SHELL\n\
          [Pistols]\nDamage=50\nROF=20\nRange=5\nWarhead=AP\nProjectile=SHELL\n\
          [SHELL]\nAG=yes\n\
-         [InfantryTypes]\n0=SPY\n1=DOG\n\
+         [VehicleTypes]\n0=CAR\n[CAR]\nCrusher=yes\nStrength=300\nPrimary=Pistols\n         [InfantryTypes]\n0=SPY\n1=DOG\n\
          [SPY]\nStrength=100\nCost=1000\nSpeed=4\nAgent=yes\nInfiltrate=yes\nCanDisguise=yes\nPermaDisguise=yes\nPrimary=MakeupKit\n\
          [DOG]\nStrength=100\nCost=200\nSpeed=8\nDetectDisguise=yes\nPrimary=Pistols\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAREFN\n\
@@ -1828,6 +1828,26 @@ fn multi_tactics_spy_falls_back_to_unguarded_target_when_top_target_has_dog() {
         )),
         "Spy must fall back to unguarded Spyable refinery when top Power Plant has a dog"
     );
+    let mut adaptive=tuning.clone();
+    adaptive.next_gen=true;
+    // A detector eight cells from the objective blocks the last leg.
+    view.seen[0].cell = (33, 10);
+    state.orders.clear();
+    let mut orders = Orders::new(view.owner, 550, 550);
+    tactics::manage_spies(&sim, &rules, &view, &Memory::default(), &profiles, &adaptive,
+        &mut state, &mut orders, &buildings, &mut Vec::new());
+    assert!(orders.groups().iter().flatten().any(|env| matches!(
+        env.payload, Command::CaptureBuilding { engineer_id: 10, target_building_id: 301 }
+    )));
+    view.seen[0].cell=(17,16);
+    view.seen.push(Seen{id:202,kind:Kind::Vehicle,cell:(11,25),type_id:sim.interner().get("CAR").unwrap(),..view.seen[0].clone()});
+    let mut orders=Orders::new(view.owner,600,600);
+    tactics::manage_spies(&sim,&rules,&view,&Memory::default(),&profiles,&adaptive,&mut state,&mut orders,
+        &[(301,(33,20),refn_ty)],&mut Vec::new());
+    assert!(orders.groups().iter().flatten().any(|env|matches!(env.payload,
+        Command::Move{entity_id:10,target_rx:x,target_ry:y}
+        if distance_to_way_sq((11,25),(8,20),(x,y))>=9 && distance_sq((17,16),(x,y))>36)));
+
 }
 
 #[test]

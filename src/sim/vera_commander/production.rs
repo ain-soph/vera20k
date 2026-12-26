@@ -1059,6 +1059,14 @@ pub(crate) fn plan_with_roster(
                     entry.4 = true;
                 }
             }
+            // The normal build check above must first confirm that a spy
+            // actually unlocked this infantry and all prerequisites hold.
+            if tuning.next_gen && tuning.multi_tactics && !needs_cover
+                && profile.kind==Kind::Infantry
+                && (object.requires_stolen_allied_tech || object.requires_stolen_soviet_tech || object.requires_stolen_third_tech)
+                && !view.own.iter().any(|u|u.type_id==type_id) {
+                entry.0=entry.0.saturating_mul(2);
+            }
             if needs_cover && profile.hits_air() && !profile.airport_bound {
                 entry.0 = entry.0.saturating_mul(3);
             } else if build_wing && Some(type_id) == gunship && profile.flies
