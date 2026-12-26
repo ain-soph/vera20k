@@ -452,7 +452,9 @@ pub(super) fn engineers(
 
         // A bridge that joins its home to ore goes before a tech building
         // too (`MendRoutes=`).
-        if cut_off || route_hut {
+        let completing = tuning.next_gen && tech_candidates.first().is_some_and(|&(id, cell)|
+            Some(id) == current_trip && distance_sq(engineer.cell, cell) <= 12 * 12);
+        if !completing && (cut_off || route_hut) {
             let (sent_hut, hut_blocked) =
                 try_huts(state, orders, &mut claimed_huts, &mut blocked, log);
             if sent_hut || hut_blocked {
