@@ -791,12 +791,21 @@ fn multi_tactics_two_prong_splits_fast_flank_wing_to_secondary_target() {
     let mut orders=Orders::new(v.owner,1200,1200);
     let taken=tactics::manage_flank_wing(&sim,&rules,&v,&memory,&profiles,&adaptive,None,
         &mut large,&mut orders,&mass.iter().collect::<Vec<_>>(),&sites,&mut log);
-    let a=large.hunt.unwrap();
-    let b=large.far_flank.unwrap();
+    let a=large.hunt.take().unwrap();
+    let b=large.far_flank.as_ref().unwrap();
     assert_ne!(a.target,b.target);
     assert!(a.units.len()>6 && b.units.len()>6);
     assert!(a.units.iter().all(|id|!b.units.contains(id)));
     assert!(taken.len()<24);
+    let survivor=b.target;
+    large.wave.retain(|id| !taken.contains(id));
+    let mut later = v;
+    later.frame+=30;
+    let mut orders=Orders::new(later.owner,1230,1230);
+    tactics::manage_flank_wing(&sim,&rules,&later,&memory,&profiles,&adaptive,None,
+        &mut large,&mut orders,&mass.iter().collect::<Vec<_>>(),&sites,&mut log);
+    assert!(large.hunt.is_none());
+    assert_eq!(large.far_flank.unwrap().target,survivor);
 
 }
 

@@ -112,7 +112,16 @@ pub(super) fn manage_flank_wing(
     if state.mode==Mode::Advance && state.far_flank.as_ref().is_some_and(|h| h.frame<state.mode_frame) {
         state.far_flank=None;
     }
-    let mut ids=direct_wing(sim,rules,view,memory,profiles,tuning,dangers,state,orders,main,enemy_buildings,log);
+    let mut ids = if let Some(far) = &state.far_flank {
+        // Do not launch a replacement while the other flank is active.
+        if state.hunt.is_some() {
+            let sites: Vec<_> = enemy_buildings.iter().copied()
+                .filter(|&(_,c,_)| distance_sq(far.cell,c) >= FLANK_MIN_SEPARATION.pow(2)).collect();
+            direct_wing(sim,rules,view,memory,profiles,tuning,dangers,state,orders,main,&sites,log)
+        } else { Vec::new() }
+    } else {
+        direct_wing(sim,rules,view,memory,profiles,tuning,dangers,state,orders,main,enemy_buildings,log)
+    };
     let first=state.hunt.as_ref().map(|h|h.cell);
     // A new detachment can only leave alongside the first split. Each
     // keeps its own lifetime and can retreat even if the other disbands.
