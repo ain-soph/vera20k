@@ -250,6 +250,8 @@ fn air_threat_of(
         .filter(|building| !building.ty.wall && !base_defense(rules, building.ty))
         .map(|building| building.cell)
         .collect();
+    let mut launchers = 0_i64;
+    let mut payloads = 0_i64;
     let mut value = 0_i64;
     let mut threatened = vec![false; targets.len()];
     for object in memory.objects.values() {
@@ -295,7 +297,14 @@ fn air_threat_of(
         if threatens {
             let health = i64::from(object.hp.max(0));
             let most = i64::from(ty.strength.max(1));
-            value += flier_worth(rules, ty) * health.min(most) / most;
+            let worth = flier_worth(rules, ty) * health.min(most) / most;
+            if launcher {
+                launchers += worth;
+            } else if warn_bombers && matches!(ty.id.as_str(), "DMISL" | "HORNET") {
+                payloads += worth;
+            } else {
+                value += worth;
+            }
         }
     }
     let defenses: Vec<((u16, u16), i64)> = own
@@ -319,7 +328,7 @@ fn air_threat_of(
                 >= AIR_COVER
         });
     AirThreat {
-        value,
+        value: value + launchers.max(payloads),
         covered: any && covered,
     }
 }
