@@ -1,6 +1,6 @@
 //! A surface ship without a free dock can meet a repair vehicle on shore.
 use super::*;
-pub(super) const APPROACH: u8 = 17;
+pub(super) const APPROACH: u8 = 19;
 type Cell = (u16, u16);
 
 // Use cardinal neighbours. A diagonal already exceeds a one-cell weapon.
