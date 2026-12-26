@@ -4745,12 +4745,25 @@ fn deploy_infantry(
                     .is_some_and(|profile| seats_left(profile, unit, state) > 0)
         })
         .collect();
-    if !waiting.is_empty()
-        && let Some(need) = repair_need(view, profiles, tuning, state)
-        && need.more > 0
-    {
-        let reserved = repair_seats(view, profiles, state, &waiting, &need);
-        waiting.retain(|unit| !reserved.iter().any(|seat| seat.id == unit.id));
+    if !waiting.is_empty() {
+        let (gunners, mut crewed) = gunner_carriers(view, profiles, tuning, state);
+        if let Some(need) = repair_need(view, profiles, tuning, state)
+            && need.more > 0
+        {
+            let reserved = repair_seats(view, profiles, state, &waiting, &need);
+            crewed += reserved.len() as i64;
+            waiting.retain(|unit| !reserved.iter().any(|seat| seat.id == unit.id));
+        }
+        // The fleet can grow past the crew limit while an old wait is live.
+        // Riding in an open transport does not use a gunner allowance.
+        waiting.retain(|unit| {
+            if !tuning.crew_plan || !profiles.get(unit.type_id).is_some_and(|p| p.gunner) {
+                return true;
+            }
+            let room = super::crew_plan::may_crew(gunners, crewed);
+            crewed += i64::from(room);
+            room
+        });
     }
     for unit in view.own.iter().filter(|unit| {
         unit.kind == Kind::Infantry

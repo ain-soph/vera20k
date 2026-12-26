@@ -1050,6 +1050,31 @@ fn past_ten_no_repairer_boards_past_the_room() {
 }
 
 #[test]
+fn an_eleventh_ifv_ends_old_waits_for_a_gunner_when_five_are_crewed() {
+    use crate::sim::command::Command;
+    let mut own: Vec<_> = (0..10).map(|x| ("FV", 12 + x, 15)).collect();
+    own.extend((0..5).map(|x| ("SNIPE", 12 + x, 16)));
+    let (rules, sim, owner, state, ids) = home_arena_vs(&crew_rules(), &own, &FAR_TANKS);
+    let (_, mut first) = think_with(&rules, &sim, owner, &state, true);
+    assert_eq!(first.army.boarding.len(), 5);
+    for &id in &ids[..10] {
+        first.army.crew_wait.insert(id, 0);
+    }
+    own.extend([("FV", 22, 15), ("GGI", 15, 14)]);
+    let (rules, sim, owner, _, ids) = home_arena_vs(&crew_rules(), &own, &[("HTNK", 18, 14)]);
+    let tuning = crate::rules::vera_ai::BrainTuning {
+        fill_carriers: true,
+        deploy_infantry: true,
+        crew_plan: true,
+        ..Default::default()
+    };
+    let (orders, _) = think_tuned(&rules, &sim, owner, &first, &tuning);
+    assert!(orders.iter().flatten().any(|order| {
+        matches!(order.payload, Command::ToggleInfantryDeploy { entity_id } if Some(&entity_id) == ids.last())
+    }));
+}
+
+#[test]
 fn a_repair_seat_does_not_keep_a_guardian_gi_standing_under_fire() {
     use crate::sim::command::Command;
     let mut own = vec![("FV", 14, 14), ("GGI", 15, 14)];
