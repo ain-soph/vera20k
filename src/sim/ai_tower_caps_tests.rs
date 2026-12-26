@@ -324,6 +324,16 @@ fn towers_are_power_hungry_anti_aircraft_or_other() {
     assert_eq!(air_reach(&base.rules, base.ty("PILL")), 0);
 }
 
+#[test]
+fn bomber_warning_leaves_time_to_build_before_weapon_range() {
+    let mut b = base();
+    b.remember(1, "ZEP", (25, 6), 2000);
+    assert_eq!(b.threat().value, 0);
+    let memory = &b.sim.houses()[&b.owner].vera_commander().unwrap().memory;
+    let own = own_buildings(b.sim.entities(), b.sim.interner(), &b.rules, b.owner);
+    assert_eq!(air_threat_of(true, memory, b.sim.interner(), &b.rules, &own).value, 2000);
+}
+
 /// A jet that reloads at an airfield threatens within 20 cells of a
 /// building; another flier only within its reach (4) and 3 cells; an
 /// unarmed one never. Health scales the worth.
