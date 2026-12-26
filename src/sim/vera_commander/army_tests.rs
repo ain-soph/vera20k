@@ -5229,3 +5229,37 @@ fn crossing_watch_uses_the_home_bank_or_the_middle_of_a_narrow_strip() {
     }), Some((50, 50)));
     assert_eq!(crossing_post(&path, home, 15, |_| false, |_| false), None);
 }
+
+#[test]
+fn cleanup_uses_the_current_survey_and_the_targets_own_losses() {
+    use crate::sim::arena_fixture::{clear_ground_ini, rival_arena_with_size};
+    use crate::sim::house_state::MatchStatistics;
+
+    let rules = RuleSet::from_ini(&clear_ground_ini(
+        "[Countries]\n0=Americans\n1=Russians\n[BuildingTypes]\n0=YARD\n[YARD]\nStrength=1000\nCost=3000\n",
+    )).unwrap();
+    let mut sim = rival_arena_with_size(&rules, 8, 40);
+    sim.intern_rule_type_ids(&rules);
+    let profiles = Profiles::new(sim.interner(), &rules);
+    let owner = sim.interner().get("Russians").unwrap();
+    let mut view = huts_view(20_000, Vec::new(), Vec::new());
+    view.seen.push(Seen {
+        id: 900, owner, type_id: sim.interner().get("YARD").unwrap(),
+        kind: Kind::Building, cell: (10, 10), hp: 1000, on_bridge: false,
+        cargo: Vec::new(), invulnerable: false,
+    });
+    let mut memory = Memory::default();
+    memory.destroyed = 1000;
+    view.remember(&mut memory);
+    let cleanup = |sim: &Simulation, memory: &Memory, frame| {
+        formation::exposed_remnant(sim, memory, &profiles, 900, frame)
+    };
+    assert!(!cleanup(&sim, &memory, view.frame));
+    sim.houses_mut_for_test().get_mut(&owner).unwrap()
+        .set_stats_for_test(MatchStatistics::from_totals_for_test(0, 0, 0, 1, 0));
+    assert!(cleanup(&sim, &memory, view.frame));
+    assert!(!cleanup(&sim, &memory, view.frame + 100));
+    view.frame = 100;
+    view.remember(&mut memory);
+    assert!(!cleanup(&sim, &memory, view.frame));
+}

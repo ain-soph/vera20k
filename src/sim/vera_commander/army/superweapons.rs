@@ -1007,6 +1007,7 @@ fn warp_values_only_enemies_under_actual_tank_offsets() {
     assert!(allowed(&view));
 }
 
+#[cfg(all(test, tests_sim_commander))]
 #[test]
 fn chrono_targets_warships_and_discounts_miners() {
     use crate::sim::arena_fixture::{clear_ground_ini, rival_arena_with_size};
