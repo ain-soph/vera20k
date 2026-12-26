@@ -521,3 +521,58 @@ fn aa_ships_intercept_and_break_off_under_surface_fire() {
         matches!(order.payload, Command::Move { entity_id: 3, .. })
     }));
 }
+
+#[test]
+fn barrage_waits_for_the_other_approach_and_launches_together() {
+    use crate::sim::vera_commander::army::barrage::coordinate;
+    use crate::sim::vera_commander::view::Seen;
+    let a = arena();
+    let mut view = a.view();
+    view.base_center = (10, 40);
+    view.own = vec![a.own(10, "ZEP", Kind::Air, (10, 40))];
+    for (id, name, kind) in [(70, "POWR", Kind::Building), (71, "AEGIS", Kind::Naval)] {
+        view.seen.push(Seen {
+            id,
+            owner: a.enemy,
+            type_id: a.key(name),
+            kind,
+            cell: (60, 40),
+            hp: 800,
+            on_bridge: false,
+            cargo: vec![],
+            invulnerable: false,
+        });
+    }
+    let mut state = ArmyState::default();
+    let step = |v: &View, s: &mut ArmyState| {
+        let mut orders = Orders::new(v.owner, 1, v.frame);
+        let mut group = v.own.iter().collect();
+        coordinate(
+            &a.sim,
+            v,
+            &a.profiles,
+            s,
+            &mut orders,
+            &mut group,
+            &mut vec![],
+            &[],
+        );
+        assert!(group.is_empty());
+    };
+    step(&view, &mut state);
+    view.own[0].cell = state.barrage.as_ref().unwrap().sites[&10];
+    view.frame += 30;
+    step(&view, &mut state);
+    assert!(state.barrage.as_ref().unwrap().fired.is_none());
+    view.own.push(a.own(11, "ZEP", Kind::Air, (10, 40)));
+    view.frame += 30;
+    step(&view, &mut state);
+    let plan = state.barrage.as_ref().unwrap();
+    assert!(plan.fired.is_none());
+    assert_ne!(plan.sites[&10], plan.sites[&11]);
+    view.own[1].cell = plan.sites[&11];
+    view.frame += 30;
+    step(&view, &mut state);
+    assert_eq!(state.barrage.unwrap().fired, Some(view.frame));
+    assert!([10, 11].iter().all(|id| state.orders[id].target == 70));
+}

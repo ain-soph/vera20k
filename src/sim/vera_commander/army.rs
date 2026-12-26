@@ -65,6 +65,7 @@ pub(crate) mod obstacles;
 mod recovery;
 pub(crate) mod reach;
 pub(crate) mod spy_watch;
+mod barrage;
 mod staging;
 mod superweapons;
 pub(crate) use superweapons::sphere_eta;
@@ -2366,6 +2367,13 @@ pub(crate) fn think_keeping(
         main.retain(|unit| !drain_taken.contains(&unit.id));
         state.wave.retain(|id| !drain_taken.contains(id));
         state.relief.retain(|id| !drain_taken.contains(id));
+    }
+    if tuning.next_gen && tuning.multi_tactics && !tuning.turtle && !raided && !threatened
+        && state.mode != Mode::Retreat
+    {
+        barrage::coordinate(sim, view, profiles, state, orders, &mut main, &mut naval, &strike);
+    } else {
+        state.barrage = None;
     }
     let flank_taken = tactics::manage_flank_wing(
         sim,

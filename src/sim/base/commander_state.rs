@@ -308,6 +308,15 @@ impl std::hash::Hash for Strategy {
     }
 }
 
+/// A bomber and launcher approach to a defended building.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Barrage {
+    pub target: u64,
+    pub since: u32,
+    pub fired: Option<u32>,
+    pub sites: BTreeMap<u64, (u16, u16)>,
+}
+
 /// The army's state between thinks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ArmyState {
@@ -330,6 +339,10 @@ pub struct ArmyState {
     pub reach_cell: (u16, u16),
     pub strike_target: Option<u64>,
     pub naval_target: Option<u64>,
+    #[serde(default)]
+    pub barrage: Option<Barrage>,
+    #[serde(default)]
+    pub barrage_retry: u32,
     pub orders: BTreeMap<u64, LastOrder>,
     pub factories_rally: (u16, u16),
     /// Transports on their way.
