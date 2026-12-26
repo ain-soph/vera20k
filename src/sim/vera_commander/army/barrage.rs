@@ -89,9 +89,20 @@ pub(super) fn coordinate(
     jets: &[&Own],
 ) {
     let frame = view.frame;
-    if frame < state.barrage_retry {
-        return;
-    }
+    // Keep released bombers on their building until it falls or stops
+    // being a legal target, even after the joint wave has expired.
+    main.retain(|u| {
+        if sim.interner().resolve(u.type_id) != "ZEP" || orders.held(u.id) {
+            return true;
+        }
+        let Some(target) = state.orders.get(&u.id).filter(|o| o.kind == ATTACK)
+            .and_then(|o| view.contact(o.target))
+            .filter(|e| e.kind.building() && !e.invulnerable)
+        else {return true;};
+        orders.attack(state,&[*u],target);
+        orders.hold(u.id);
+        false
+    });
     let name = |u: &Own| sim.interner().resolve(u.type_id);
     let bomber = |u: &Own| name(u).eq_ignore_ascii_case("ZEP");
     let launch = |u: &Own| matches!(name(u), "V3" | "DRED" | "CARRIER");
@@ -142,15 +153,21 @@ pub(super) fn coordinate(
                 .then_some((e, gun))
         })
         .collect();
-    if aa.is_empty() {
-        state.barrage = None;
-        return;
-    }
+
     let cover = aa.iter().map(|(e, g)| g.value(e.hp)).sum::<i64>();
     if needed(cover) == 1 {
+        for &u in units.iter().filter(|u| bomber(u)) {
+            if profiles.get(u.type_id).zip(profiles.get(target.type_id))
+                .is_some_and(|(g,t)| g.rate_vs(t)>0) {
+                orders.attack(state,&[u],target);
+                orders.hold(u.id);
+            }
+        }
+        main.retain(|u| !orders.held(u.id));
         state.barrage = None;
         return;
     }
+    if frame < state.barrage_retry {return;}
     let mut plan = state
         .barrage
         .take()

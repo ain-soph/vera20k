@@ -1451,6 +1451,18 @@ pub(crate) fn think_keeping(
     if tuning.next_gen {
         fliers.retain(|unit| !orders.held(unit.id));
     }
+    // Slow bombers cannot afford to turn around on each home alarm.
+    let mut bombers = Vec::new();
+    if tuning.next_gen && tuning.multi_tactics && !tuning.turtle {
+        fliers.retain(|u| {
+            if sim.interner().resolve(u.type_id) == "ZEP" {
+                bombers.push(*u);
+                false
+            } else {
+                true
+            }
+        });
+    }
     let land: Vec<&Own> = walkers.iter().chain(fliers.iter()).copied().collect();
 
     // The rally point lies towards the enemy, past the base's buildings, so
@@ -2371,7 +2383,11 @@ pub(crate) fn think_keeping(
     if tuning.next_gen && tuning.multi_tactics && !tuning.turtle && !raided && !threatened
         && state.mode != Mode::Retreat
     {
+        main.extend(bombers.iter().copied());
         barrage::coordinate(sim, view, profiles, state, orders, &mut main, &mut naval, &strike);
+        main.retain(|u| sim.interner().resolve(u.type_id) != "ZEP");
+    } else if !bombers.is_empty() {
+        barrage::coordinate(sim, view, profiles, state, orders, &mut bombers, &mut Vec::new(), &strike);
     } else {
         state.barrage = None;
     }
