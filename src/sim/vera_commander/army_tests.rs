@@ -1957,6 +1957,11 @@ fn multi_tactics_superweapon_safety_allies_invulnerable_footprints_and_bridges()
             cargo: Vec::new(),
         },
     );
+    assert!(!formation::exposed_remnant(&memory, &profiles, 900, 100));
+    memory.objects.get_mut(&900).unwrap().seen = 20_000;
+    assert!(formation::exposed_remnant(&memory, &profiles, 900, 20_000));
+    assert!(!formation::exposed_remnant(&memory, &profiles, 900, 20_100));
+    memory.objects.get_mut(&900).unwrap().seen = 100;
     let mut view_land = huts_view(500, Vec::new(), Vec::new());
     view_land.map_size = (40, 40);
     assert!(
