@@ -841,3 +841,49 @@ pub(super) fn engineer_goes(
     }
     true
 }
+
+// Prefer recapture. Deny income only when a recent attempt failed or the
+// defenders block an engineer, and a gun can fire without advancing.
+fn deny_after_capture_check(failed: bool, defended: bool, engineer: bool) -> bool {
+    !engineer && (failed || defended)
+}
+
+pub(super) fn deny_oil(
+    sim: &Simulation, view: &View, profiles: &Profiles, state: &mut ArmyState, orders: &mut Orders<'_>,
+) {
+    for oil in view.contacts().filter(|e| !e.invulnerable && view.enemies.contains(&e.owner)
+        && sim.interner().resolve(e.type_id) == "CAOILD") {
+        let engineer = state.hut_trips.values().any(|trip| trip.hut == oil.id)
+            || view.own.iter().any(|u| u.kind == Kind::Engineer && distance_sq(u.cell, oil.cell) <= 12 * 12);
+        let defended = view.contacts().any(|e| (e.kind.fights() || e.kind == Kind::Defense)
+            && distance_sq(e.cell, oil.cell) <= 64
+            && profiles.get(e.type_id).is_some_and(|p| p.hits_ground()));
+        if !deny_after_capture_check(hut_given_up(state, oil.id, view.frame), defended, engineer) {
+            continue;
+        }
+        let Some(target) = profiles.get(oil.type_id) else { continue };
+        for u in view.army() {
+            if u.docked || orders.held(u.id) || !matches!(u.kind, Kind::Naval | Kind::Vehicle | Kind::Infantry) {
+                continue;
+            }
+            let Some(gun) = profiles.get(u.type_id) else { continue };
+            let d = distance_sq(u.cell, oil.cell);
+            if gun.flies || gun.ground_range <= 0 || d > gun.ground_range.min(64).pow(2)
+                || d <= 9 || gun.rate_vs(target) <= 0
+                || view.contacts().any(|e| profiles.get(e.type_id).is_some_and(|p|
+                    p.rate_vs(gun) > 0 && distance_sq(u.cell, e.cell) <= (p.ground_range.clamp(0, 64) + 2).pow(2)))
+            { continue; }
+            orders.attack(state, &[u], oil);
+            orders.hold(u.id);
+            break;
+        }
+    }
+}
+
+#[test]
+fn recapture_has_priority_over_denying_oil() {
+    assert!(!deny_after_capture_check(false, false, false));
+    assert!(!deny_after_capture_check(true, true, true));
+    assert!(deny_after_capture_check(true, false, false));
+    assert!(deny_after_capture_check(false, true, false));
+}

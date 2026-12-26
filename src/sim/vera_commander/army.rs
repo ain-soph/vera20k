@@ -1719,6 +1719,10 @@ pub(crate) fn think_keeping(
         state.blowing = None;
     }
 
+    if tuning.next_gen && !tuning.turtle && state.mode != Mode::Retreat {
+        bridges::deny_oil(sim, view, profiles, state, orders);
+    }
+
     // Nearby garrisons get infantry from home (`RateGarrisons=`).
     let manning = if tuning.rate_garrisons
         && !module_claims(
