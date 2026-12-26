@@ -5250,3 +5250,20 @@ fn ferry_aborts_an_exposed_landing_and_selects_another_beach() {
     assert!(distance_sq(at,(44,30))>13*13);
     assert!((40..=41).contains(&at.0));
 }
+
+#[test]
+fn ferry_finishes_the_last_two_cells_after_an_idle_stop() {
+    let mut f = FerryField::new();
+    let mut state = f.crossing();
+    let tuning = BrainTuning { next_gen: true, ..finishing() };
+    let shore = [(50, (52, 30), f.refinery)];
+    f.view.own[0].cell = (40, 30);
+    f.view.own[0].mission = Some(MissionType::Guard);
+    for _ in 0..2 {
+        f.view.frame += 60;
+        let commands = f.think(&tuning, &mut state, &shore);
+        assert!(commands.iter().any(|c| matches!(c,
+            Command::Move { entity_id: 10, target_rx: 42, target_ry: 30 }
+        )), "{commands:?}");
+    }
+}

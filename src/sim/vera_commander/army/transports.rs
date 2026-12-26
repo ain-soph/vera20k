@@ -33,27 +33,42 @@ struct Crossing<'a> {
     sim: &'a Simulation,
     profiles: &'a Profiles,
     dangers: Dangers,
-    home: (u16,u16),
+    home: (u16, u16),
     flank: bool,
 }
 
 impl Crossing<'_> {
-    fn exposed(&self, at:(u16,u16)) -> bool {
+    fn exposed(&self, at: (u16, u16)) -> bool {
         self.dangers.threats.iter().any(|e| {
             self.profiles.get(e.type_id).is_some_and(|p| {
-                let reach = if e.cargo.is_empty() { p.ground_range } else { p.ground_range.max(7) };
-                reach > 0 && distance_sq(at,e.cell) <= (reach.min(64)+3).pow(2)
+                let reach = if e.cargo.is_empty() {
+                    p.ground_range
+                } else {
+                    p.ground_range.max(7)
+                };
+                reach > 0 && distance_sq(at, e.cell) <= (reach.min(64) + 3).pow(2)
             })
         })
     }
 
-    fn turn(&self, ship:&Own, goal:(u16,u16), returning:bool)->Option<(u16,u16)> {
-        let reach=reach_of(self.sim,self.profiles,ship)?;
-        let profile=self.profiles.get(ship.type_id)?;
-        let fire=self.dangers.fire_at(self.profiles,profile);
-        let way=route::find(self.sim,&self.dangers,&fire,i64::from(ship.hp),Some(reach),ship.cell,goal,&[])?;
-        if !returning && (way.lost>200 || self.exposed(goal)){return None;}
-        Some(way.next_from(ship.cell,2).unwrap_or(goal))
+    fn turn(&self, ship: &Own, goal: (u16, u16), returning: bool) -> Option<(u16, u16)> {
+        let reach = reach_of(self.sim, self.profiles, ship)?;
+        let profile = self.profiles.get(ship.type_id)?;
+        let fire = self.dangers.fire_at(self.profiles, profile);
+        let way = route::find(
+            self.sim,
+            &self.dangers,
+            &fire,
+            i64::from(ship.hp),
+            Some(reach),
+            ship.cell,
+            goal,
+            &[],
+        )?;
+        if !returning && (way.lost > 200 || self.exposed(goal)) {
+            return None;
+        }
+        Some(way.next_from(ship.cell, 2).unwrap_or(goal))
     }
 }
 
@@ -480,7 +495,11 @@ fn sail(
                         // `Crossing <-> Landing` retries share one overall deadline.
                     } else {
                         let turn=outbound.flatten().unwrap_or(landing);
-                        orders.move_to(state, &[transport], turn);
+                        if safety.is_some() {
+                            orders.move_to_exact(state, transport, turn);
+                        } else {
+                            orders.move_to(state, &[transport], turn);
+                        }
                     }
                 }
             }
@@ -509,7 +528,11 @@ fn sail(
                     if distance_sq(transport.cell, landing) > if safety.is_some(){1}else{9} {
                         state.trips[index].leg = Leg::Crossing;
                         let turn=outbound.flatten().unwrap_or(landing);
-                        orders.move_to(state, &[transport], turn);
+                        if safety.is_some() {
+                            orders.move_to_exact(state, transport, turn);
+                        } else {
+                            orders.move_to(state, &[transport], turn);
+                        }
                     } else {
                         orders.unload(transport.id);
                     }
