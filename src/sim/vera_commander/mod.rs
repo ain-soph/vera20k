@@ -1125,6 +1125,9 @@ fn think_with_cache(
                 if let Some(p) = profile
                     && !p.flies
                 {
+                    if tuning.early_expansion_enabled() && army::island_ore::aboard(sim, profiles, object) {
+                        has_mcv = true;
+                    }
                     transports += 1;
                     capacity += p.passengers;
                 }
@@ -1301,7 +1304,7 @@ fn think_with_cache(
         }
     }
     let committed_mcv = has_mcv || mcv_coming;
-    let early_mcv = expand_early
+    let expansion_ready = expand_early
         && army::expand::early_expansion(
             frame,
             refineries,
@@ -1313,7 +1316,8 @@ fn think_with_cache(
                 state.army.strategy.approach,
                 Approach::Defend | Approach::LastStand
             ),
-        )
+        );
+    let early_mcv = expansion_ready
         && army::expand::wants_early_expansion_mcv(
             sim,
             &view,
@@ -1325,7 +1329,24 @@ fn think_with_cache(
             committed_mcv,
             slave_miner_economy,
         );
-    let wants_mcv = early_mcv
+    let island_site = (expansion_ready && !early_mcv && !committed_mcv && yard_count == 1
+        && !tuning.turtle && !slave_miner_economy && money >= 3000)
+        .then(|| army::island_ore::site(sim, rules, &view, &state.memory, &state.army)).flatten();
+    let island_mcv = island_site.and_then(|_| house_mcv(sim, rules, owner));
+    let island = island_mcv.is_some();
+    let have_lift = island_site.is_some_and(|goal| view.own.iter().any(|ship| {
+        ship.kind == model::Kind::Transport && ship.passengers == 0 && !ship.in_team
+            && !state.army.trips.iter().any(|trip| trip.transport == ship.id)
+            && profiles.get(ship.type_id).zip(sim.interner().object_type(ship.type_id, rules))
+                .zip(island_mcv)
+                .is_some_and(|((p, craft), mcv)| army::island_ore::carries(rules, p, craft, mcv))
+            && army::reach_of(sim, profiles, ship).is_some_and(|r| {
+                army::reaches(sim, r, goal, 0) && army::reaches(sim, r, view.base_center, 4)
+            })
+    }));
+    let need_lift = island && !have_lift && factories.naval_yards > 0
+        && transports < tuning.ferry_transports.max(1);
+    let wants_mcv = early_mcv || have_lift
         || (!has_yard && !committed_mcv)
         || (tuning.expand_bases
             && army::expand::wants_expansion_mcv(
@@ -1413,7 +1434,8 @@ fn think_with_cache(
             owner,
             vera20k_wasm_ext_abi::DOMAIN_ABILITIES,
         );
-    let situation = production::Situation {
+    let mut situation = production::Situation {
+        building_reserve: 0,
         approach: state.army.strategy.approach,
         enemy: planned.whole,
         enemy_units: planned.units,
@@ -1423,7 +1445,8 @@ fn think_with_cache(
         land_reach,
         naval_reach: state.army.naval_reach.unwrap_or(false),
         wants_engineer,
-        ferry,
+        ferry: ferry || need_lift,
+        island_load: i32::from(need_lift),
         transports_wanted: if ferry {
             // Enough to carry what waits at home in two trips.
             let load = if transports > 0 {
@@ -1436,7 +1459,7 @@ fn think_with_cache(
         } else {
             0
         }
-        .max(0),
+        .max(i32::from(need_lift)),
         ferry_full: ferry && waiting > capacity.max(12) * 2,
         wants_mcv,
         gunner_seats: seats.gunners,
@@ -1447,6 +1470,7 @@ fn think_with_cache(
         lift_wanted: state.army.lift_wanted,
         lift_seats: army::lift_seats_needed(&view, &state.memory, profiles, tuning, &state.army),
         balance: tuning.balance_fronts,
+        incoming_siege: tuning.next_gen && groups::siege_inbound(&view, profiles, &state.army.groups),
         siege_pressure,
         wants_spy,
         detector: watch
@@ -1499,7 +1523,11 @@ fn think_with_cache(
     let per_field = !slave_miner_economy && tuning.refinery_at_ore && tuning.refineries_per_field;
     let needs_ore = !slave_miner_economy && tuning.refinery_at_ore && tuning.refinery_needs_ore;
     let best_ore_cell: std::cell::OnceCell<Option<i64>> = std::cell::OnceCell::new();
-    let best_ore_min = if needs_ore {
+    // A refinery adds a free miner and raises the automatic miner quota.
+    // Require another field to pay for that capacity on a mature economy.
+    let best_ore_min = if tuning.next_gen && needs_ore && refineries >= REFINERIES_FIRST {
+        additional_ore_needed(refineries, harvesters)
+    } else if needs_ore {
         NEEDS_ORE_VALUE
     } else {
         FIELD_MIN_VALUE
@@ -1673,7 +1701,7 @@ fn think_with_cache(
                 &view,
                 profiles,
                 Some(&roster),
-                !land_reach,
+                !land_reach || island,
                 wants_lab,
                 tuning.smart_macro,
                 wants_tactical_buildings,
@@ -1718,7 +1746,7 @@ fn think_with_cache(
     // exception would release those credits to the army.
     let construction_reserve = sim.houses().get(&owner)
         .and_then(|h| rules.building_type_at(h.ai_production().building_choice()))
-        .map_or(0, |t| t.cost.max(0));
+        .map_or(0, |t| sim.cost_of(owner, t, rules).max(0));
     let mut train_initiate = None;
     let power = if controls_forces
         && tuning.fill_bio_reactors
@@ -1747,10 +1775,11 @@ fn think_with_cache(
             && !situation.wants_engineer && !situation.repair_engineer && !situation.wants_spy
             && situation.detector.is_none() && !matches!(situation.approach,Approach::LastStand|Approach::Defend)
             && let Some(ty)=rules.object("INIT")
-            && can_train_for_power(money,construction_reserve,ty.cost) && roster.can_build(sim,rules,ty)
+            && roster.can_build(sim, rules, ty)
+            && can_train_for_power(money, construction_reserve, sim.cost_of(owner, ty, rules))
             && let Some(index)=rules.type_array_ids(crate::rules::object_type::ObjectCategory::Infantry)
                 .iter().position(|name|name.eq_ignore_ascii_case("INIT"))
-            && let Some(enough)=army::train_for_power(sim,rules,&view,&state.army,need,ty.cost)
+            && let Some(enough)=army::train_for_power(sim, rules, &view, &state.army, need, sim.cost_of(owner, ty, rules))
         {
             let pending=sim.production().factories().holders_insertion_ordered()
                 .filter(|(_,f)|f.owner()==owner).filter_map(|(_,f)|f.object())
@@ -1815,10 +1844,46 @@ fn think_with_cache(
     // Low power first (AA defenses go dark without it), then the first war
     // factory, a lost barracks and anti-aircraft defense, then spare power, a
     // field's refinery, and the building its MCV lacks ahead of tech.
+    // Establish the core before spare power, defenses and tech. Only
+    // promote legal orders, so alternative tech trees can still progress.
+    let opening = || {
+        if frame >= crate::sim::commander_bridge::OPENING_FRAMES
+            || !tuning.next_gen || !tuning.smart_macro || !has_yard
+            || factories.war_factories > 0 || war_factory_in_production
+        {
+            return None;
+        }
+        let powered = view.own.iter().any(|unit| {
+            profiles.get(unit.type_id).is_some_and(|p| p.is_power_plant)
+        });
+        let pick = |list: &[String]| {
+            wanted_from_roster(sim, rules, &view, Some(&roster), list)
+                .filter(|&idx| !site_failed(&sim.houses()[&owner], idx))
+        };
+        if !powered && let Some(idx) = pick(&rules.build_power_types) {
+            return Some(idx);
+        }
+        if factories.barracks == 0 && let Some(idx) = pick(&rules.build_barracks_types) {
+            return Some(idx);
+        }
+        if refineries == 0 { refinery() } else { first_war_factory() }
+    };
+    // Secure the PCV prerequisite before late-game structures consume
+    // the remaining build area. A Slave Miner needs no refinery chain.
+    let grinder = || {
+        if !tuning.next_gen || !slave_miner_economy || factories.war_factories == 0
+            || !has_yard || money < 2500 || view.own.iter().any(|u| sim.interner().resolve(u.type_id) == "YAGRND")
+        { return None; }
+        let ty = rules.object("YAGRND")?;
+        (roster.can_build(sim, rules, ty) && !site_failed(sim.houses().get(&owner)?, ty.base_plan_type_index))
+            .then_some(ty.base_plan_type_index)
+    };
     state.wanted_building = power_plant(true)
+        .or_else(opening)
         .or_else(first_war_factory)
         .or_else(lost_barracks)
         .or_else(air_defense)
+        .or_else(grinder)
         .or_else(|| {
         if refineries >= first_refineries && (tuning.smart_macro || money >= TECH_FIRST_CREDITS) {
             power_plant(false)
@@ -1854,22 +1919,11 @@ fn think_with_cache(
             ));
         }
     }
-    let (mut plan, notes) = production::plan_with_roster(
-        sim,
-        rules,
-        &view,
-        profiles,
-        &factories,
-        &situation,
-        tuning,
-        &own_army,
-        Some(&roster),
-    );
     // The factories leave the credits the base's next building needs, unless
     // it is a defense or a wall. Under `SmartMacro=yes`, never freeze combat
     // production for superweapons, and once the core economy is online, only
     // reserve for power while the standing army is depleted.
-    plan.reserve = sim.houses().get(&owner).map_or(0, |house| {
+    situation.building_reserve = sim.houses().get(&owner).map_or(0, |house| {
         let choice = house.ai_production().building_choice();
         let Some(ty) = rules
             .building_type_at(choice)
@@ -1896,6 +1950,18 @@ fn think_with_cache(
         }
         ty.cost.max(0)
     });
+    let (mut plan, notes) = production::plan_with_roster(
+        sim,
+        rules,
+        &view,
+        profiles,
+        &factories,
+        &situation,
+        tuning,
+        &own_army,
+        Some(&roster),
+    );
+    plan.reserve = situation.building_reserve;
     let tops = |plan: &Plan| {
         (
             plan.unit.first().copied(),
@@ -2112,6 +2178,19 @@ const FIELD_MIN_VALUE: i64 = 4_000;
 /// build on holds for a refinery the clock adds: what `RefineryAtOre=` puts a
 /// refinery by.
 const NEEDS_ORE_VALUE: i64 = 1_500;
+
+fn additional_ore_needed(refineries: u32, harvesters: u32) -> i64 {
+    // A new field must support the refinery, plus another miner load
+    // for each existing miner beyond one per refinery.
+    FIELD_MIN_VALUE + i64::from(harvesters.saturating_sub(refineries)) * NEEDS_ORE_VALUE
+}
+
+#[test]
+fn mature_fields_need_more_ore_when_miners_already_share_refineries() {
+    assert_eq!(additional_ore_needed(2, 1), FIELD_MIN_VALUE);
+    assert_eq!(additional_ore_needed(3, 6), 8500);
+    assert_eq!(additional_ore_needed(6, 12), 13000);
+}
 /// `RefineriesPerField=`: the most refineries standing it builds more for.
 const FIELD_REFINERIES_MOST: u32 = 6;
 

@@ -82,11 +82,12 @@ pub(crate) fn reactors(sim: &Simulation, rules: &RuleSet, view: &View) -> Vec<Re
             if per_seat <= 0 {
                 return None;
             }
+            let price = sim.cost_of(view.owner, kind, rules);
             let worth = if kind.power > 0 {
-                i32::try_from(i64::from(kind.cost) * i64::from(per_seat) / i64::from(kind.power))
+                i32::try_from(i64::from(price) * i64::from(per_seat) / i64::from(kind.power))
                     .unwrap_or(i32::MAX)
             } else {
-                kind.cost
+                price
             };
             Some(Reactor {
                 id: object.id,
@@ -170,7 +171,7 @@ fn idle_at_home(view: &View, state: &ArmyState, unit: &Own, home_radius: i32) ->
             .trips
             .iter()
             .any(|trip| trip.passengers.contains(&unit.id))
-        && !view.seen.iter().any(|enemy| {
+        && !view.contacts().any(|enemy| {
             enemy.kind.fights() && distance_sq(enemy.cell, unit.cell) <= BUSY_CELLS * BUSY_CELLS
         })
 }
@@ -223,7 +224,9 @@ pub(crate) fn fill_bio_reactors(
         .filter_map(|unit| {
             let profile = profiles.get(unit.type_id)?;
             (!profile.spy && !profile.c4 && !profile.can_c4 && !profile.detect_disguise)
-                .then_some((unit, profile.cost))
+                .then_some(())?;
+            let ty = sim.interner().object_type(unit.type_id, rules)?;
+            Some((unit, sim.cost_of(view.owner, ty, rules)))
         })
         .collect();
     idle.sort_by_key(|&(unit, cost)| (cost, unit.id));

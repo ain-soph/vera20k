@@ -531,8 +531,7 @@ pub struct BrainTuning {
     /// goes into the free seats of its Bio Reactors (`InfantryAbsorb=`,
     /// `ExtraPower=`), the cheapest first, before a power plant: only
     /// infantry costing no more than the power it adds would cost as a new
-    /// reactor (`vera_commander::army::bio_reactors`). It builds no infantry
-    /// for this. Off in the stable profile; on for the selectable VERA AI
+    /// reactor (`vera_commander::army::bio_reactors`). It may train Initiates for free seats. Off in the stable profile; on for the selectable VERA AI
     /// (`vera_ai_adaptive.ini`).
     pub fill_bio_reactors: bool,
     /// Coordinates 2+ mutually allied VERA AI commanders with shared strategic
