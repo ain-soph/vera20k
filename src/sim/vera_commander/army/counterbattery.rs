@@ -8,16 +8,16 @@ pub(crate) fn threatens(e: &Seen, view: &View, profiles: &Profiles) -> bool {
     let Some(p) = profiles.get(e.type_id) else {
         return false;
     };
-    if p.flies
-        || p.ground_range < crate::sim::ai_tower_caps::SIEGE_RANGE
-        || p.rate_vs_buildings() <= 0
-    {
+    if p.flies || p.ground_range < crate::sim::ai_tower_caps::SIEGE_RANGE {
         return false;
     }
     let reach = p.ground_range.min(64) + 5;
     view.own.iter().any(|u| {
         (u.kind.building() || u.kind == Kind::Harvester)
             && distance_sq(u.cell, e.cell) <= reach * reach
+            && profiles
+                .get(u.type_id)
+                .is_some_and(|asset| p.rate_vs(asset) > 0)
     })
 }
 
