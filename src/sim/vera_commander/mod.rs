@@ -1511,7 +1511,11 @@ fn think_with_cache(
     let per_field = !slave_miner_economy && tuning.refinery_at_ore && tuning.refineries_per_field;
     let needs_ore = !slave_miner_economy && tuning.refinery_at_ore && tuning.refinery_needs_ore;
     let best_ore_cell: std::cell::OnceCell<Option<i64>> = std::cell::OnceCell::new();
-    let best_ore_min = if needs_ore {
+    // A refinery adds a free miner and raises the automatic miner quota.
+    // Require another field to pay for that capacity on a mature economy.
+    let best_ore_min = if tuning.next_gen && needs_ore && refineries >= REFINERIES_FIRST {
+        additional_ore_needed(refineries, harvesters)
+    } else if needs_ore {
         NEEDS_ORE_VALUE
     } else {
         FIELD_MIN_VALUE
@@ -2093,6 +2097,19 @@ const FIELD_MIN_VALUE: i64 = 4_000;
 /// build on holds for a refinery the clock adds: what `RefineryAtOre=` puts a
 /// refinery by.
 const NEEDS_ORE_VALUE: i64 = 1_500;
+
+fn additional_ore_needed(refineries: u32, harvesters: u32) -> i64 {
+    // A new field must support the refinery, plus another miner load
+    // for each existing miner beyond one per refinery.
+    FIELD_MIN_VALUE + i64::from(harvesters.saturating_sub(refineries)) * NEEDS_ORE_VALUE
+}
+
+#[test]
+fn mature_fields_need_more_ore_when_miners_already_share_refineries() {
+    assert_eq!(additional_ore_needed(2, 1), FIELD_MIN_VALUE);
+    assert_eq!(additional_ore_needed(3, 6), 8500);
+    assert_eq!(additional_ore_needed(6, 12), 13000);
+}
 /// `RefineriesPerField=`: the most refineries standing it builds more for.
 const FIELD_REFINERIES_MOST: u32 = 6;
 

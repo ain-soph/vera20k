@@ -1303,6 +1303,20 @@ pub(crate) fn think(
     );
 }
 
+/// Mods may reuse the stock IDs without a charging weapon.
+pub(super) fn supports_coil_charging(rules: &RuleSet) -> bool {
+    let charges = |name: &str| {
+        rules.weapon(name)
+            .and_then(|weapon| rules.weapon_warhead(weapon))
+            .is_some_and(|warhead| warhead.electric_assault)
+    };
+    rules.object("TESLA").is_some_and(|coil| coil.overpowerable)
+        && rules.object("SHK").is_some_and(|trooper| {
+            trooper.secondary().is_some_and(charges)
+                && trooper.elite_weapon_at(1).is_none_or(charges)
+        })
+}
+
 /// One think of the army; `memo` is what it keeps of its land reach from
 /// one think to the next, never saved. Returns what it
 /// learned of its land way (for the production plan) and, when coordinated by
@@ -1362,7 +1376,7 @@ pub(crate) fn think_keeping(
     } else {
         BTreeSet::new()
     };
-    if tuning.next_gen {
+    if tuning.next_gen && supports_coil_charging(rules) {
         for coil in view.own.iter().filter(|u| sim.interner().resolve(u.type_id) == "TESLA") {
             let mut nearby: Vec<_> = view.army().filter(|u|
                 !orders.held(u.id) && !u.docked && sim.interner().resolve(u.type_id) == "SHK"

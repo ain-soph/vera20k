@@ -1354,6 +1354,9 @@ pub(crate) fn plan_with_roster(
     }
     if tuning.next_gen && !situation.wants_mcv && !situation.income_inactive
         && !needs_cover
+        // Keep requested engineers, spies and detectors ahead of coil crews.
+        && plan.lead[kind_slot(UnitChoiceKind::Infantry)] == 0
+        && super::army::supports_coil_charging(rules)
         && let Some(trooper) = rules.object("SHK")
         && can_build_obj(trooper)
         && money >= situation.building_reserve.saturating_add(cost_of(sim.interner(), sim.houses(), owner, trooper, rules))
