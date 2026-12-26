@@ -141,9 +141,11 @@ pub(super) fn plan<'a>(
         .collect();
     let mut best: Option<((u8, i64), StrikePlan<'a>)> = None;
     for &(_, object, worth, sortie, profile) in options.iter().take(PLAN_TARGETS) {
-        // A unit moves: the strike is sent at it straight, as the engine
-        // follows it. A building is flown to by the way around the fire.
-        let way = if object.kind.building() {
+        // Reacquire a moving target at each turn before committing the attack.
+        let detour = tuning.next_gen && !object.kind.building()
+            && dangers.lost_along(&fire, air_hp, JET_TILE_FRAMES, from, object.cell)
+                .is_some_and(|loss| loss > 0);
+        let way = if detour || object.kind.building() {
             route::find_paced(
                 sim,
                 dangers,
@@ -378,7 +380,7 @@ pub(super) fn fly(
                 || view
                     .contact(target)
                     .is_some_and(|enemy| enemy.kind.building());
-            let turn = if !building || distance_sq(unit.cell, cell) <= STRIKE_NEAR * STRIKE_NEAR {
+            let turn = if (!building && !tuning.next_gen) || distance_sq(unit.cell, cell) <= STRIKE_NEAR * STRIKE_NEAR {
                 cell
             } else {
                 ways.next(sim, dangers, profiles, unit, cell)

@@ -406,6 +406,21 @@ fn a_strike_leaves_a_target_whose_flak_costs_more_than_it_breaks() {
 /// A unit moves: the jets are sent at it straight away, as the engine
 /// follows it, and the flak on the straight line counts in the loss.
 #[test]
+fn next_gen_routes_to_a_tank_around_another_opponents_flak() {
+    let mut a = arena(&[(1, (10, 10)), (2, (11, 10))]);
+    a.sees(50, "TANK", (70, 70));
+    let other = a.sim.intern("Other");
+    for (id, cell) in [(60, (30, 30)), (61, (40, 40)), (62, (50, 50))] {
+        a.flak(id, cell);
+        a.memory.objects.get_mut(&id).unwrap().owner = other;
+    }
+    let mut state = ArmyState::default();
+    let sent = a.strike(&BrainTuning { next_gen: true, ..air_routes() }, &mut state);
+    assert_eq!(state.strike_target, Some(50));
+    assert_eq!(moves(&sent).unwrap().len(), 2);
+}
+
+#[test]
 fn a_strike_on_a_unit_goes_straight_and_counts_the_flak_on_the_line() {
     let mut arena = arena(&[(1, (10, 10)), (2, (11, 10))]);
     arena.sees(50, "TANK", (70, 70));
