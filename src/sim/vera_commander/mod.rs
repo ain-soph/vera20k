@@ -1074,6 +1074,7 @@ fn think_with_cache(
     // Nothing commits it yet to open a way it cannot drive.
     if controls_forces && tuning.harvester_route {
         harvester_route::route(
+            tuning.next_gen,
             sim,
             rules,
             &view,

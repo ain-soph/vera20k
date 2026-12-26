@@ -879,6 +879,36 @@ struct Harvester<'a> {
     speed: i32,
 }
 
+// Check live fire on every mining think, including a half-loaded truck
+// on home ore. Keep unloading, return and docking under the native miner.
+fn shelter(sim:&Simulation,view:&View,profiles:&Profiles,miner:&Own)->Option<(u16,u16)>{
+    let hull=profiles.get(miner.type_id)?;
+    let from=miner.cell;
+    let threats:Vec<_>=view.contacts().filter_map(|e|{
+        let p=profiles.get(e.type_id)?;
+        let radius=p.ground_range.clamp(1,64)+4;
+        (p.ground_range>0 && p.rate_vs(hull)>0 && distance_sq(from,e.cell)<=(radius+12).pow(2))
+            .then_some((e.cell,radius,p.cost))
+    }).collect();
+    if !threats.iter().any(|&(c,r,cost)|distance_sq(from,c)<=r*r
+        && (cost>=500 || distance_sq(from,c)<=(r-3).pow(2))) {return None;}
+    let reach=reach_of(sim,profiles,miner)?;
+    let mut best=None;
+    for dy in -10i32..=10 {
+        for dx in -10i32..=10 {
+            if !(25..=100).contains(&(dx*dx+dy*dy)){continue;}
+            let to=(from.0.saturating_add_signed(dx as i16),from.1.saturating_add_signed(dy as i16));
+            if !threats.iter().all(|&(c,r,_)|{
+                let before=distance_sq(from,c);
+                distance_sq(to,c)>r*r && super::army::distance_to_way_sq(c,from,to)>=before.min(r*r)
+            }) || super::army::reach_cell(sim,reach,to,0).is_none(){continue;}
+            let key=(distance_sq(to,view.base_center),distance_sq(from,to),to);
+            if best.is_none_or(|prior|key<prior){best=Some(key);}
+        }
+    }
+    best.map(|(_,_,to)|to)
+}
+
 fn own_harvesters<'a>(
     sim: &Simulation,
     rules: &RuleSet,
@@ -1009,6 +1039,7 @@ impl OreScan {
 /// (module docs). Off unless `HarvesterRoute=`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn route(
+    adaptive: bool,
     sim: &Simulation,
     rules: &RuleSet,
     view: &View,
@@ -1063,6 +1094,13 @@ pub(super) fn route(
             continue;
         }
         let rested = sent.is_none_or(|sent| frame.saturating_sub(sent) >= REORDER_FRAMES);
+        if adaptive && actively_working(harvester) && !harvester.own.invulnerable
+            && let Some(to)=shelter(sim,view,profiles,harvester.own) {
+            routes.trips.remove(&id);
+            groups.push(vec![CommandEnvelope::new(view.owner,sim.session().tick(),
+                Command::Move{entity_id:id,target_rx:to.0,target_ry:to.1})]);
+            continue;
+        }
         let harvesting = harvester.own.mission == Some(MissionType::Harvest);
         if harvesting
             && harvester.state == Some(MinerState::SearchOre)

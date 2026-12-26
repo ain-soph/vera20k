@@ -1905,6 +1905,7 @@ fn houses_share_clustered_ore_for_one_think() {
         false)
     .unwrap();
     super::route(
+        true,
         &sim,
         &rules,
         &view,
@@ -2092,4 +2093,17 @@ fn a_mid_survey_load_keeps_the_same_commander_as_uninterrupted_play() {
             assert_eq!(restored, continuous, "at frame {tick}");
         }
     });
+}
+
+#[test]
+fn loaded_miner_escapes_tanks_before_their_first_shot(){
+    let rules=rules();
+    let (mut sim,owner)=arena(&rules,&[ORE],&[GEMS],&[]);
+    let id=harvester(&mut sim,&rules,GEMS,MissionType::Harvest,MinerState::Harvest,3);
+    sim.spawn_object("HTNK","Americans",38,31,0,&rules).unwrap();
+    let profiles=model::Profiles::new(sim.interner(),&rules);
+    let mut options=tuning(true);
+    options.next_gen=true;
+    let commands=think_and_route(&sim,&rules,&profiles,&options,owner,&mut explored_state(),Dice::new(1),true,&mut Routes::default());
+    assert!(commands.iter().flatten().any(|e|matches!(e.payload,Command::Move{entity_id,target_rx,..} if entity_id==id && target_rx<GEMS.0)),"{commands:?}");
 }
