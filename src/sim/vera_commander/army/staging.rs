@@ -93,3 +93,84 @@ pub(super) fn regroup(
     }
     assigned > 0
 }
+
+// Keep moving and firing, but stagger the approach to splash AA.
+pub(super) fn spread(
+    view: &View,
+    profiles: &Profiles,
+    state: &mut ArmyState,
+    orders: &mut Orders<'_>,
+    marching: &mut Vec<&Own>,
+    from: (u16, u16),
+    to: (u16, u16),
+) {
+    if from == to || marching.iter().filter(|u| u.airborne).take(3).count() < 3 {
+        return;
+    }
+    let radius = view
+        .contacts()
+        .filter_map(|e| {
+            let p = profiles.get(e.type_id)?;
+            (p.air_splash > 0
+                && p.hits_air()
+                && distance_to_way_sq(e.cell, from, to) <= (p.air_range.clamp(1, 64) + 8).pow(2))
+            .then_some(p.air_splash)
+        })
+        .max()
+        .unwrap_or(0);
+    if radius == 0 {
+        return;
+    }
+    let spacing = (radius * 2 + 1).min(4);
+    let mut index = 0;
+    let mut used = BTreeSet::new();
+    marching.retain(|&u| {
+        if !u.airborne || orders.held(u.id) || u.docked {
+            return true;
+        }
+        let (x, y) = air_slot(from, to, index, spacing);
+        index += 1;
+        if x >= view.map_size.0 || y >= view.map_size.1 || !used.insert((x, y)) {
+            return true;
+        }
+        if view.contacts().any(|e| {
+            profiles.get(e.type_id).is_some_and(|gun| {
+                let range = gun.air_range.clamp(0, 64);
+                range > 0
+                    && distance_to_way_sq(e.cell, u.cell, to) > range * range
+                    && distance_to_way_sq(e.cell, u.cell, (x, y)) <= range * range
+            })
+        }) {
+            return true;
+        }
+        orders.attack_move(state, &[u], (x, y));
+        false
+    });
+}
+
+fn air_slot(from: (u16, u16), to: (u16, u16), index: usize, spacing: i32) -> (u16, u16) {
+    let x = i32::from(to.0) - i32::from(from.0);
+    let y = i32::from(to.1) - i32::from(from.1);
+    let dx = if 2 * x.abs() < y.abs() { 0 } else { x.signum() };
+    let dy = if 2 * y.abs() < x.abs() { 0 } else { y.signum() };
+    let side = [0, -1, 1, -2, 2, -3, 3, -4, 4][index % 9] * spacing;
+    let depth = ((index / 9) % 3) as i32 * spacing.min(3);
+    let coord = |v: i32| v.clamp(0, u16::MAX as i32) as u16;
+    (
+        coord(i32::from(to.0) - side * dy - depth * dx),
+        coord(i32::from(to.1) + side * dx - depth * dy),
+    )
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn flak_approach_separates_adjacent_air_units() {
+    for destination in [(40, 20), (40, 40)] {
+        let slots: Vec<_> = (0..15)
+            .map(|i| air_slot((20, 20), destination, i, 3))
+            .collect();
+        for (i, &p) in slots.iter().enumerate() {
+            assert!(slots[..i].iter().all(|&q| distance_sq(p, q) >= 9));
+        }
+    }
+}
