@@ -36,6 +36,7 @@ mod mirage;
 pub(crate) mod model;
 pub(crate) mod paradrop;
 mod power_margin;
+mod national;
 mod production;
 mod route;
 mod team;
@@ -1810,6 +1811,13 @@ fn think_with_cache(
             power_plant(false)
                 .or_else(|| field_first().then(refinery).flatten())
                 .or(mcv_prerequisite)
+                .or_else(|| {
+                    if !tuning.next_gen || !tuning.smart_macro || !econ_ready
+                        || factories.war_factories == 0 || situation.income_inactive
+                        || money < 3000 || own_army_value < 6000 {return None;}
+                    national::expansion(sim,rules,&view,profiles,&factories,&roster,
+                        situation.hold_jets,wanted_power)
+                })
                 .or_else(tech)
                 .or_else(refinery)
         } else {

@@ -365,6 +365,9 @@ pub struct Towers {
     pub anti_air: usize,
     /// Its power-hungry defenses ([`Tower::Powered`]).
     pub powered: usize,
+    /// Use a separate Grand Cannon allowance for adaptive France.
+    pub french: bool,
+    pub cannons: usize,
     /// Its other defenses, and those that hit aircraft and the ground.
     pub other: usize,
     pub air: AirThreat,
@@ -409,6 +412,7 @@ impl Towers {
             ..Self::default()
         };
         for building in &own {
+            if building.ty.id.eq_ignore_ascii_case("GTGCAN"){towers.cannons+=1;}
             towers.spare_power += i64::from(building.ty.power);
             match tower(rules, building.ty) {
                 Some(Tower::Powered) => towers.powered += 1,
@@ -446,6 +450,9 @@ impl Towers {
                 recent_raid(commander.army.raid, commander.army.raid_frame, frame)
             }),
         );
+        result.french=houses.get(&owner).is_some_and(|h|
+            h.ai_rules(rules).vera_brain_tuning().is_some_and(|t|t.next_gen)
+            && interner.resolve(h.country().unwrap_or_else(||h.house_type_id())).eq_ignore_ascii_case("French"));
         if let Some(brain) = commander
             && houses.get(&owner).and_then(|h| h.ai_rules(rules).vera_brain_tuning())
                 .is_some_and(|t| t.next_gen)
@@ -504,6 +511,10 @@ impl Towers {
     pub fn allows(&self, rules: &RuleSet, ty: &ObjectType) -> bool {
         let room = match tower(rules, ty) {
             None => return true,
+            Some(Tower::Powered) if self.french && ty.id.eq_ignore_ascii_case("GTGCAN") =>
+                self.cannons < self.powered_cap().max(2) && self.powered < POWERED_MOST
+                && self.spare_power+i64::from(ty.power)>=100
+                && ground_reach(rules,ty).is_none_or(|range|range>=self.incoming_range),
             Some(Tower::Powered) => self.powered < self.powered_cap()
                 && ground_reach(rules, ty).is_none_or(|range| range >= self.incoming_range),
             Some(Tower::AntiAir { ground }) => {

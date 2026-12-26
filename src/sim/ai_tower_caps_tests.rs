@@ -624,3 +624,18 @@ fn powered_tower_must_reach_incoming_siege_but_aa_is_still_available() {
     b.sim.vera_commander_mut(b.owner).unwrap().memory.objects.clear();
     assert!(b.towers(2).allows(&b.rules, b.ty("PRISM")));
 }
+
+#[test]
+fn france_can_build_a_second_cannon_and_keep_power_in_reserve(){
+    let b=base_with_rules(&RULES.replace("PRISM","GTGCAN").replace("Power=-75","Power=-100"));
+    let mut cap=b.towers(0);
+    cap.french=true;
+    cap.powered=1;
+    cap.cannons=1;
+    cap.spare_power=199;
+    assert!(!cap.allows(&b.rules,b.ty("GTGCAN")));
+    cap.spare_power=200;
+    assert!(cap.allows(&b.rules,b.ty("GTGCAN")));
+    cap.cannons=2;
+    assert!(!cap.allows(&b.rules,b.ty("GTGCAN")));
+}

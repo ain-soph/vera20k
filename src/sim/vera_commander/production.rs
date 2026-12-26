@@ -659,6 +659,7 @@ pub(crate) fn plan_with_roster(
     roster: Option<&PlayerBuildRoster<'_>>,
 ) -> (Plan, Vec<String>) {
     let owner = view.owner;
+    let country = super::national::country(sim, owner);
     let can_build_obj = |object: &ObjectType| {
         roster.is_some_and(|r| r.can_build(sim, rules, object))
     };
@@ -866,6 +867,7 @@ pub(crate) fn plan_with_roster(
                 continue;
             };
             let profile = profiles.profile_at(profile_idx);
+            if tuning.next_gen && super::national::skip(country,id){continue;}
             if profile.kind == Kind::Engineer {
                 if (situation.wants_engineer || situation.repair_engineer)
                     && engineer.is_none()
@@ -1087,6 +1089,10 @@ pub(crate) fn plan_with_roster(
                 && ((line_vehicle(profile) && profile.speed >= 5 && profile.ground_range < crate::sim::ai_tower_caps::SIEGE_RANGE)
                     || (profile.airport_bound && profile.hits_ground() && !situation.hold_jets)) {
                 entry.0 = entry.0.saturating_mul(3);
+            }
+            if tuning.next_gen && country.eq_ignore_ascii_case("Alliance")
+                && id.eq_ignore_ascii_case("BEAG") && !needs_cover && !situation.hold_jets {
+                entry.0=entry.0.saturating_mul(3)/2;
             }
             let speed = i128::from(profile.speed.clamp(3, 10) - 3);
             let bonus = match situation.approach {
