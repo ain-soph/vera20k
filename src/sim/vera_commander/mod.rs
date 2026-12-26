@@ -1273,6 +1273,7 @@ fn think_with_cache(
     // expansion. Another factory must not order the same replacement MCV.
     let mut vehicle_busy = false;
     let mut ship_busy = false;
+    let mut current_ship = None;
     let mut mcv_coming = false;
     for (_, factory) in sim.production().factories().holders_insertion_ordered() {
         if factory.owner() != owner {
@@ -1283,6 +1284,7 @@ fn think_with_cache(
                 vehicle_busy |= factory.object().is_some()
             }
             crate::sim::production::ProductionCategory::Ship => {
+                current_ship = current_ship.or_else(|| factory.object().map(|o| o.type_id));
                 ship_busy |= factory.object().is_some()
             }
             _ => continue,
@@ -1911,6 +1913,18 @@ fn think_with_cache(
         &own_army,
         Some(&roster),
     );
+    if controls_forces && tuning.next_gen && factories.naval_yards > 1 {
+        let mut launch = army::Orders::new(owner, sim.session().tick(), frame);
+        army::shipyard::select(
+            sim,
+            &view,
+            profiles,
+            current_ship,
+            plan.naval.first().copied(),
+            &mut launch,
+        );
+        groups.extend(launch.into_groups());
+    }
     plan.reserve = situation.building_reserve;
     let tops = |plan: &Plan| {
         (
