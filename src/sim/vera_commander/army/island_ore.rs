@@ -16,18 +16,32 @@ pub(crate) fn aboard(sim: &Simulation, profiles: &Profiles, ship: &Own) -> bool 
         })
 }
 
-pub(crate) fn carries(p: &Profile, size: i32) -> bool {
+/// Check an empty landing craft before either purchase, using the cargo
+/// comparisons without rounding fractional sizes to whole seats.
+pub(crate) fn carries(
+    rules: &RuleSet,
+    p: &Profile,
+    ship: &crate::rules::object_type::ObjectType,
+    mcv: &crate::rules::object_type::ObjectType,
+) -> bool {
+    use crate::sim::passenger::PassengerCargo;
     p.kind == Kind::Transport
         && !p.no_manual_enter
         && !p.flies
-        && p.passengers >= size
-        && p.size_limit.max(1) >= size
+        && ship.passengers > 0
         && matches!(
             p.zone,
             MovementZone::Amphibious
                 | MovementZone::AmphibiousCrusher
                 | MovementZone::AmphibiousDestroyer
         )
+        && (!rules.ares_form()
+            || ship.techno_combat().movement().passenger_allowed(mcv.category, &mcv.id))
+        && if rules.ares_form() && !ship.ares_passengers_by_size {
+            PassengerCargo::size_within_limit(mcv.size, ship.size_limit)
+        } else {
+            PassengerCargo::size_fits_transport(0, mcv.size, ship.passengers, ship.size_limit)
+        }
 }
 
 fn zone(sim: &Simulation, movement: MovementZone, cell: (u16, u16)) -> Option<Reach> {
@@ -94,9 +108,11 @@ pub(super) fn reserve(
             && land == zone(sim, MovementZone::Normal, goal)
             && distance_sq(ship.cell, goal) <= 16
         {
-            orders.unload(ship.id);
+            if ship.mission != Some(MissionType::Unload) {
+                orders.unload(ship.id);
+            }
         } else {
-            orders.move_to(state, &[ship], goal);
+            orders.move_to_exact(state, ship, goal);
         }
         return Some(ship.id);
     }
@@ -134,13 +150,14 @@ pub(super) fn reserve(
         return None;
     }
     let goal = site(sim, rules, view, memory, state)?;
-    let size = profiles.get(kind)?.size;
+    let passenger = sim.interner().object_type(kind, rules)?;
     let pickup_radius = if mcv.is_some() { 2 } else { 4 };
     let available = ships
         .iter()
         .copied()
         .filter(|s| {
-            profiles.get(s.type_id).is_some_and(|p| carries(p, size))
+            profiles.get(s.type_id).zip(sim.interner().object_type(s.type_id, rules))
+                .is_some_and(|(p, ship)| carries(rules, p, ship, passenger))
                 && reach_of(sim, profiles, s)
                     .is_some_and(|r| reaches(sim, r, pickup, pickup_radius) && reaches(sim, r, goal, 0))
         })
@@ -149,10 +166,12 @@ pub(super) fn reserve(
         .iter()
         .copied()
         .filter(|s| s.passengers == 0 && !state.trips.iter().any(|t| t.transport == s.id))
+        .filter(|s| mcv.is_none_or(|unit| sim.can_enter_transport(rules, unit.id, s.id)))
         .min_by_key(|s| (distance_sq(s.cell, pickup), s.id));
     let Some(ship) = ship else {
         if let Some(unit) = mcv
-            && !available.is_empty()
+            && available.iter().any(|s| s.passengers > 0
+                || state.trips.iter().any(|trip| trip.transport == s.id))
         {
             orders.hold(unit.id);
         }
@@ -163,7 +182,7 @@ pub(super) fn reserve(
         orders.enter(state, &[mcv], ship.id);
     } else {
         let pickup = reach_cell(sim, reach_of(sim, profiles, ship)?, mcv.cell, pickup_radius)?;
-        orders.move_to(state, &[ship], pickup);
+        orders.move_to_exact(state, ship, pickup);
     }
     orders.hold(mcv.id);
     Some(ship.id)

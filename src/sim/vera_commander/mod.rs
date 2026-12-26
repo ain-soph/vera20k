@@ -1320,12 +1320,14 @@ fn think_with_cache(
     let island_site = (expansion_ready && !early_mcv && !committed_mcv && yard_count == 1
         && !tuning.turtle && !slave_miner_economy && money >= 3000)
         .then(|| army::island_ore::site(sim, rules, &view, &state.memory, &state.army)).flatten();
-    let island = island_site.is_some();
-    let mcv_size = house_mcv(sim, rules, owner).map_or(1, |ty| (ty.size.round() as i32).max(1));
+    let island_mcv = island_site.and_then(|_| house_mcv(sim, rules, owner));
+    let island = island_mcv.is_some();
     let have_lift = island_site.is_some_and(|goal| view.own.iter().any(|ship| {
         ship.kind == model::Kind::Transport && ship.passengers == 0 && !ship.in_team
             && !state.army.trips.iter().any(|trip| trip.transport == ship.id)
-            && profiles.get(ship.type_id).is_some_and(|p| army::island_ore::carries(p, mcv_size))
+            && profiles.get(ship.type_id).zip(sim.interner().object_type(ship.type_id, rules))
+                .zip(island_mcv)
+                .is_some_and(|((p, craft), mcv)| army::island_ore::carries(rules, p, craft, mcv))
             && army::reach_of(sim, profiles, ship).is_some_and(|r| {
                 army::reaches(sim, r, goal, 0) && army::reaches(sim, r, view.base_center, 4)
             })
@@ -1420,7 +1422,8 @@ fn think_with_cache(
             owner,
             vera20k_wasm_ext_abi::DOMAIN_ABILITIES,
         );
-    let situation = production::Situation {
+    let mut situation = production::Situation {
+        building_reserve: 0,
         approach: state.army.strategy.approach,
         enemy: planned.whole,
         enemy_units: planned.units,
@@ -1431,7 +1434,7 @@ fn think_with_cache(
         naval_reach: state.army.naval_reach.unwrap_or(false),
         wants_engineer,
         ferry: ferry || need_lift,
-        island_load: if need_lift { mcv_size } else { 0 },
+        island_load: i32::from(need_lift),
         transports_wanted: if ferry {
             // Enough to carry what waits at home in two trips.
             let load = if transports > 0 {
@@ -1811,22 +1814,11 @@ fn think_with_cache(
             ));
         }
     }
-    let (mut plan, notes) = production::plan_with_roster(
-        sim,
-        rules,
-        &view,
-        profiles,
-        &factories,
-        &situation,
-        tuning,
-        &own_army,
-        Some(&roster),
-    );
     // The factories leave the credits the base's next building needs, unless
     // it is a defense or a wall. Under `SmartMacro=yes`, never freeze combat
     // production for superweapons, and once the core economy is online, only
     // reserve for power while the standing army is depleted.
-    plan.reserve = sim.houses().get(&owner).map_or(0, |house| {
+    situation.building_reserve = sim.houses().get(&owner).map_or(0, |house| {
         let choice = house.ai_production().building_choice();
         let Some(ty) = rules
             .building_type_at(choice)
@@ -1853,6 +1845,18 @@ fn think_with_cache(
         }
         ty.cost.max(0)
     });
+    let (mut plan, notes) = production::plan_with_roster(
+        sim,
+        rules,
+        &view,
+        profiles,
+        &factories,
+        &situation,
+        tuning,
+        &own_army,
+        Some(&roster),
+    );
+    plan.reserve = situation.building_reserve;
     let tops = |plan: &Plan| {
         (
             plan.unit.first().copied(),
