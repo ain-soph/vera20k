@@ -188,6 +188,13 @@ pub(crate) fn yard_can_build_naval(sim: &Simulation, rules: &RuleSet, owner: Int
     crate::sim::commander_bridge::naval_base_placement(sim, rules, owner).is_some()
 }
 
+// A land bridge does not solve repeated failures to place the first shipyard.
+fn blocked_shipyard(sim: &Simulation, rules: &RuleSet, view: &View) -> bool {
+    sim.houses().get(&view.owner).is_some_and(|h| h.base_plan().nodes().iter().any(|n|
+        !n.filled && n.retry_count >= 2 && rules.building_type_at(n.type_or_control)
+            .is_some_and(|ty| ty.naval && ty.factory_type().is_some())))
+}
+
 /// Counts live ore (`LandType::Tiberium`) cells within `radius` cells of `center`.
 pub(crate) fn count_ore_near(sim: &Simulation, center: (u16, u16), radius: u16) -> u32 {
     let Some(terrain) = sim.resolved_terrain() else {
@@ -849,11 +856,12 @@ pub(crate) fn wants_expansion_mcv(
     //    cannot reach water, and a reachable coastal deploy site exists
     //    (`ShoreCheck=`: and no way by land to the enemy can be opened; with
     //    `RepairableReach=` its land reach already counts walls and bridges).
-    if !land_reach
+    let blocked = tuning.next_gen && money >= 6000 && own_army_value >= 4000
+        && blocked_shipyard(sim, rules, view);
+    if (blocked || !land_reach && !yard_can_build_naval(sim, rules, view.owner))
         && naval_yards == 0
-        && !yard_can_build_naval(sim, rules, view.owner)
         && (money >= 2_000 || view.frame >= 3_000)
-        && (!tuning.shore_check
+        && (blocked || !tuning.shore_check
             || tuning.repairable_reach
             || enemy_home.is_some_and(|home| !land_way_can_open(sim, view, view.base_center, home)))
         && coastal_mcv_site(
@@ -963,7 +971,8 @@ pub(super) fn manage_mcv(
         })
         .count();
     let needs_coastal_yard =
-        !land_reach && naval_yards == 0 && !yard_can_build_naval(sim, rules, view.owner);
+        naval_yards == 0 && ((!land_reach && !yard_can_build_naval(sim, rules, view.owner))
+            || (tuning.next_gen && !yards.is_empty() && blocked_shipyard(sim, rules, view)));
 
     let has_buildings = view.own.iter().any(|object| object.kind.building());
 

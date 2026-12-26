@@ -2783,8 +2783,7 @@ fn open_site(
             .map(|n| n.retry_count).max().unwrap_or(0)
     } else { 0 };
     let search = |anchor: (u16, u16), max_reach: i32| {
-        let mut skip = if retry > 0 { 1 + (session.battle_frame() / 150) % 12 } else { 0 };
-        let mut fallback = None;
+        let mut alternatives = Vec::new();
         if anchor == (0, 0) {
             return None;
         }
@@ -2800,14 +2799,16 @@ fn open_site(
                     if let Some(site) =
                         test.admits_cached(x, y, center_level, Some(&providers), walls.as_ref())
                     {
-                        if skip == 0 { return Some(site); }
-                        fallback = Some(site);
-                        skip -= 1;
+                        if retry <= 0 { return Some(site); }
+                        alternatives.push(site);
+                        if alternatives.len() == 12 {
+                            return Some(alternatives[retry as usize % 12]);
+                        }
                     }
                 }
             }
         }
-        fallback
+        (!alternatives.is_empty()).then(|| alternatives[retry as usize % alternatives.len()])
     };
     if let Some(site) = search(center, OPEN_SITE_REACH) {
         return Some(site);
