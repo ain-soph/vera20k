@@ -997,6 +997,18 @@ pub(super) fn manage_spies(
             let Some(ty) = sim.interner().object_type(type_id, rules) else {
                 continue;
             };
+            if tuning.next_gen && !(rules.ares() && ty.infiltration_rules().custom) {
+                let victim = view.contact(id).map(|e|e.owner)
+                    .or_else(||memory.objects.get(&id).map(|e|e.owner));
+                if let Some(victim)=victim {
+                    let Some(score) = rewards::score(sim,rules,view.owner,victim,ty,
+                        state.mode==Mode::Advance, isqrt(distance_sq(cell,spy.cell))) else {continue;};
+                    if best.is_none_or(|(s,other,_,_)|score>s || (score==s && id<other)) {
+                        best=Some((score,id,cell,type_id));
+                    }
+                    continue;
+                }
+            }
             let priority = if profile.power > 0
                 && (state.mode == Mode::Advance || enemy_has_powered_defenses)
             {
