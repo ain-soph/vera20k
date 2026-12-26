@@ -325,6 +325,16 @@ fn towers_are_power_hungry_anti_aircraft_or_other() {
 }
 
 #[test]
+fn naval_launchers_warn_before_the_first_missile() {
+    let mut b = base();
+    b.remember(1, "DRED", (25, 6), 800);
+    assert_eq!(b.threat().value, 0);
+    let memory = &b.sim.houses()[&b.owner].vera_commander().unwrap().memory;
+    let own = own_buildings(b.sim.entities(), b.sim.interner(), &b.rules, b.owner);
+    assert_eq!(air_threat_of(true, memory, b.sim.interner(), &b.rules, &own).value, 2000);
+}
+
+#[test]
 fn bomber_warning_leaves_time_to_build_before_weapon_range() {
     let mut b = base();
     b.remember(1, "ZEP", (25, 6), 2000);

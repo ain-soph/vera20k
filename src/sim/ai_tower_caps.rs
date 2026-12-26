@@ -259,11 +259,13 @@ fn air_threat_of(
         let Some(ty) = interner.object_type(object.type_id, rules) else {
             continue;
         };
-        if !flies(ty) {
+        let launcher = warn_bombers && !object.lost
+            && (ty.id.eq_ignore_ascii_case("DRED") || ty.id.eq_ignore_ascii_case("CARRIER"));
+        if !flies(ty) && !launcher {
             continue;
         }
         // A missile has no weapon of its own: it strikes where it lands.
-        let Some(reach) = ground_reach(rules, ty).or_else(|| ty.missile_spawn.then_some(0)) else {
+        let Some(reach) = launcher.then_some(22).or_else(|| ground_reach(rules, ty)).or_else(|| ty.missile_spawn.then_some(0)) else {
             continue;
         };
         // Bombers have almost no weapon range. Waiting for that range
