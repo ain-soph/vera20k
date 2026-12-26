@@ -1366,7 +1366,8 @@ pub(crate) fn think_keeping(
         for coil in view.own.iter().filter(|u| sim.interner().resolve(u.type_id) == "TESLA") {
             let mut nearby: Vec<_> = view.army().filter(|u|
                 !orders.held(u.id) && !u.docked && sim.interner().resolve(u.type_id) == "SHK"
-                && distance_sq(u.cell, coil.cell) <= 24 * 24).collect();
+                && distance_sq(u.cell, coil.cell) <= 24 * 24
+                && reachable_near(sim, MovementZone::Infantry, u.cell, coil.cell, 2).is_some()).collect();
             nearby.sort_by_key(|u| (distance_sq(u.cell, coil.cell), u.id));
             nearby.truncate(2);
             orders.issue_attack(state, &nearby, coil.id);
