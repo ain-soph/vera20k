@@ -1362,6 +1362,17 @@ pub(crate) fn think_keeping(
     } else {
         BTreeSet::new()
     };
+    if tuning.next_gen {
+        for coil in view.own.iter().filter(|u| sim.interner().resolve(u.type_id) == "TESLA") {
+            let mut nearby: Vec<_> = view.army().filter(|u|
+                !orders.held(u.id) && !u.docked && sim.interner().resolve(u.type_id) == "SHK"
+                && distance_sq(u.cell, coil.cell) <= 24 * 24).collect();
+            nearby.sort_by_key(|u| (distance_sq(u.cell, coil.cell), u.id));
+            nearby.truncate(2);
+            orders.issue_attack(state, &nearby, coil.id);
+            for u in nearby { orders.hold(u.id); }
+        }
+    }
     if tuning.deploy_infantry {
         deploy_infantry(sim, view, profiles, tuning, state, orders, log);
     }
