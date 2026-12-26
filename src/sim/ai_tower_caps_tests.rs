@@ -337,6 +337,21 @@ fn naval_launchers_warn_before_the_first_missile() {
 }
 
 #[test]
+fn a_missile_from_another_house_adds_to_the_known_launcher() {
+    let mut b = base();
+    b.remember(1, "DRED", (25, 6), 800);
+    let other = b.sim.intern("Other");
+    b.enemy = other;
+    b.remember(2, "DMISL", (6, 8), 50);
+    let missile = b.threat().value;
+    assert!(missile > 0);
+    let memory = &b.sim.houses()[&b.owner].vera_commander().unwrap().memory;
+    let own = own_buildings(b.sim.entities(), b.sim.interner(), &b.rules, b.owner);
+    let threat = air_threat_of(true, memory, b.sim.interner(), &b.rules, &own);
+    assert_eq!(threat.value, 2000 + missile);
+}
+
+#[test]
 fn bomber_warning_leaves_time_to_build_before_weapon_range() {
     let mut b = base();
     b.remember(1, "ZEP", (25, 6), 2000);

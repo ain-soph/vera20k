@@ -250,8 +250,8 @@ fn air_threat_of(
         .filter(|building| !building.ty.wall && !base_defense(rules, building.ty))
         .map(|building| building.cell)
         .collect();
-    let mut launchers = [0_i64; 2];
-    let mut payloads = [0_i64; 2];
+    // A launcher can account only for payloads from its own house.
+    let mut naval = std::collections::BTreeMap::new();
     let mut value = 0_i64;
     let mut threatened = vec![false; targets.len()];
     for object in memory.objects.values() {
@@ -299,9 +299,11 @@ fn air_threat_of(
             let most = i64::from(ty.strength.max(1));
             let worth = flier_worth(rules, ty) * health.min(most) / most;
             if launcher {
-                launchers[usize::from(ty.id.eq_ignore_ascii_case("CARRIER"))] += worth;
+                let key = (object.owner, ty.id.eq_ignore_ascii_case("CARRIER"));
+                naval.entry(key).or_insert([0_i64; 2])[0] += worth;
             } else if warn_bombers && matches!(ty.id.as_str(), "DMISL" | "HORNET") {
-                payloads[usize::from(ty.id == "HORNET")] += worth;
+                let key = (object.owner, ty.id == "HORNET");
+                naval.entry(key).or_insert([0_i64; 2])[1] += worth;
             } else {
                 value += worth;
             }
@@ -328,7 +330,7 @@ fn air_threat_of(
                 >= AIR_COVER
         });
     AirThreat {
-        value: value + launchers[0].max(payloads[0]) + launchers[1].max(payloads[1]),
+        value: value + naval.values().map(|&[ship, payload]| ship.max(payload)).sum::<i64>(),
         covered: any && covered,
     }
 }
