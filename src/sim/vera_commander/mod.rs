@@ -1801,7 +1801,7 @@ fn think_with_cache(
         if refineries == 0 { refinery() } else { first_war_factory() }
     };
     let oil_barracks = || {
-        if !tuning.next_gen || factories.barracks != 1 || factories.war_factories == 0
+        if !tuning.next_gen || factories.barracks < 1 || factories.war_factories == 0
             || money < 4000 || !econ_ready || situation.income_inactive
             || !view.own.iter().any(|u| sim.interner().resolve(u.type_id) == "CAOILD"
                 && model::distance_sq(u.cell, view.base_center) > 18 * 18)
@@ -1809,13 +1809,30 @@ fn think_with_cache(
             || state.memory.objects.values().any(|e| !e.building && !e.lost
                 && view.frame.saturating_sub(e.seen) <= 2700
                 && model::distance_sq(e.cell, view.base_center) <= 25 * 25)
-            || !view.own.iter().any(|u| u.kind == model::Kind::Defense
-                && sim.interner().object_type(u.type_id, rules)
-                    .is_some_and(|t| t.anti_armor_value > 0 || t.anti_infantry_value > 0)
-                && model::distance_sq(u.cell, view.base_center) <= 12 * 12)
+            || own_army_value < 4000
         { return None; }
-        let index = wanted_from_roster(sim, rules, &view, Some(&roster), &rules.build_barracks_types)?;
-        (!site_failed(sim.houses().get(&owner)?, index)).then_some(index)
+        let house = sim.houses().get(&owner)?;
+        if factories.barracks == 1 {
+            let index = wanted_from_roster(sim, rules, &view, Some(&roster), &rules.build_barracks_types)?;
+            return (!site_failed(house, index)).then_some(index);
+        }
+        // Only request a tower after the remote barracks actually stands.
+        // A blocked shore must not keep filling the home base with towers.
+        if !view.own.iter().any(|oil| sim.interner().resolve(oil.type_id) == "CAOILD"
+            && model::distance_sq(oil.cell, view.base_center) > 18 * 18
+            && view.own.iter().any(|u| model::distance_sq(u.cell, oil.cell) <= 8 * 8
+                && sim.interner().object_type(u.type_id, rules).is_some_and(|t|
+                    t.factory_type() == Some(crate::rules::object_type::FactoryType::InfantryType)))
+            && !view.own.iter().any(|u| u.kind == model::Kind::Defense
+                && model::distance_sq(u.cell, oil.cell) <= 8 * 8))
+        { return None; }
+        ["GAPILL", "NALASR", "YAGGUN"].iter().find_map(|name| {
+            let ty = rules.object(name)?;
+            let index = ty.base_plan_type_index;
+            (roster.can_build(sim, rules, ty) && !site_failed(house, index)
+                && view.own.iter().filter(|u| sim.interner().resolve(u.type_id) == *name).count() < 2)
+                .then_some(index)
+        })
     };
     state.wanted_building = power_plant(true)
         .or_else(opening)

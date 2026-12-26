@@ -386,7 +386,8 @@ fn provides_paradrop(rules: &RuleSet, building: &ObjectType) -> bool {
             .any(|name| crate::sim::commander_bridge::commander_takes_paradrop(rules, name))
 }
 
-/// Cover a captured forward airport once the base has a tower of its own.
+/// Keep the first barracks at home. A quiet base may reinforce remote oil
+/// even if its land defense plan relies on mobile units.
 fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
     let ty = test.ty;
     let barracks = ty.factory_type() == Some(crate::rules::object_type::FactoryType::InfantryType);
@@ -398,8 +399,8 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
         return None;
     }
     let scene = read_scene(test)?;
-    if !scene.ground_defenses.iter().any(|&cell| distance(cell, scene.center) <= 12)
-        || !scene.raids.is_empty() {
+    let guarded = scene.ground_defenses.iter().any(|&cell| distance(cell, scene.center) <= 12);
+    if !scene.raids.is_empty() {
         return None;
     }
     // The first barracks always serves the main base.
@@ -418,7 +419,7 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
         }
         let Some(airport) = test.interner.object_type(entity.type_ref(), test.rules) else { continue };
         let oil = airport.id.eq_ignore_ascii_case("CAOILD") && airport.base_normal;
-        if !oil && (barracks || !provides_paradrop(test.rules, airport)) {
+        if !oil && (!guarded || barracks || !provides_paradrop(test.rules, airport)) {
             continue;
         }
         let (aw, ah) = foundation_size(airport);

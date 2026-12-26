@@ -1704,7 +1704,6 @@ fn a_second_barracks_and_a_tower_can_cover_a_remote_derrick() {
     let (mut sim, owner) = tech_arena(&rules, AiProfile::Adaptive, 5000);
     remember_enemy_base(&mut sim, owner, (60, 31));
     sim.spawn_object("CAOILD", "Russians", 49, 31, 0, &rules).unwrap();
-    sim.spawn_object("PILL", "Russians", 34, 31, 0, &rules).unwrap();
     let barracks = rules.object("BARR").unwrap();
     assert!(tech_site(&sim, &rules, owner, barracks).is_none());
     sim.spawn_object("BARR", "Russians", 30, 36, 0, &rules).unwrap();
