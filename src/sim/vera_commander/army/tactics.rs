@@ -997,7 +997,7 @@ pub(super) fn manage_spies(
             let Some(ty) = sim.interner().object_type(type_id, rules) else {
                 continue;
             };
-            if tuning.next_gen && !(rules.ares() && ty.infiltration_rules().custom) {
+            if tuning.next_gen && !(rules.ares_form() && ty.infiltration_rules().custom) {
                 let victim = view.contact(id).map(|e|e.owner)
                     .or_else(||memory.objects.get(&id).map(|e|e.owner));
                 if let Some(victim)=victim {

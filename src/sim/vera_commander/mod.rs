@@ -1401,7 +1401,7 @@ fn think_with_cache(
                     .get(object.type_id)
                     .is_some_and(|profile| profile.spyable)
                 && (!tuning.next_gen || sim.interner().object_type(object.type_id,rules)
-                    .is_some_and(|ty| (rules.ares() && ty.infiltration_rules().custom) || army::rewards::score(sim,rules,owner,object.owner,ty,
+                    .is_some_and(|ty| (rules.ares_form() && ty.infiltration_rules().custom) || army::rewards::score(sim,rules,owner,object.owner,ty,
                         state.army.mode==army::Mode::Advance,0).is_some()))
         })
         && !sim
