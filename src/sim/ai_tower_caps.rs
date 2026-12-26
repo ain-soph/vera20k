@@ -453,6 +453,23 @@ impl Towers {
         result.french=houses.get(&owner).is_some_and(|h|
             h.ai_rules(rules).vera_brain_tuning().is_some_and(|t|t.next_gen)
             && interner.resolve(h.country().unwrap_or_else(||h.house_type_id())).eq_ignore_ascii_case("French"));
+        // Count damage to French power plants when the normal defense
+        // planner checks the reserve for an additional cannon.
+        if result.french {
+            for (id, entity, status) in entities.iter_with_status() {
+                if entity.owner() != owner || !status.is_object_alive() || status.in_limbo() {
+                    continue;
+                }
+                let Some(plant) = interner.object_type(entity.type_ref(), rules) else { continue };
+                if plant.power > 0 && plant.strength > 0
+                    && let Some(health) = entities.health(id)
+                {
+                    let missing = plant.strength.saturating_sub(health.current()).clamp(0, plant.strength);
+                    result.spare_power -= (i64::from(plant.power) * i64::from(missing)
+                        + i64::from(plant.strength) - 1) / i64::from(plant.strength);
+                }
+            }
+        }
         if let Some(brain) = commander
             && houses.get(&owner).and_then(|h| h.ai_rules(rules).vera_brain_tuning())
                 .is_some_and(|t| t.next_gen)

@@ -44,7 +44,7 @@ pub(super) fn expansion(
             sim.session().binary_frame(),
         );
         // Evaluate room and range separately from the actual grid below.
-        caps.spare_power = i64::MAX;
+        caps.spare_power = i64::from(i32::MAX);
         if !caps.allows(rules, gun) {
             return None;
         }
