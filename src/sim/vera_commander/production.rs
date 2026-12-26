@@ -1352,6 +1352,24 @@ pub(crate) fn plan_with_roster(
             plan.naval_first = false;
         }
     }
+    if tuning.next_gen && !situation.wants_mcv && !situation.income_inactive
+        && !needs_cover
+        // Keep requested engineers, spies and detectors ahead of coil crews.
+        && plan.lead[kind_slot(UnitChoiceKind::Infantry)] == 0
+        && super::army::supports_coil_charging(rules)
+        && let Some(trooper) = rules.object("SHK")
+        && can_build_obj(trooper)
+        && money >= situation.building_reserve.saturating_add(cost_of(sim.interner(), sim.houses(), owner, trooper, rules))
+        && let Some(index) = rules.type_array_index(crate::rules::object_type::ObjectCategory::Infantry, "SHK")
+    {
+        let count = |name| view.own.iter().filter(|u| sim.interner().resolve(u.type_id) == name).count();
+        if count("SHK") < 2 * count("TESLA") {
+            plan.infantry.retain(|&id| id != index);
+            plan.infantry.insert(0, index);
+            plan.lead[2] = 1;
+            plan.near[2] = 0;
+        }
+    }
     // Advertise the first amphibious tank only when there is a factory,
     // a surface target and enough money for the unlock and the tank.
     // The chooser checks prerequisites again before starting production.

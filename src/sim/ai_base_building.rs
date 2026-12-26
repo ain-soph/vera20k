@@ -777,9 +777,10 @@ fn defer_robot_center(
     {
         return false;
     }
-    !substrate.entities.live_slots().any(|slot| {
-        slot.owner() == owner && slot.category() == EntityCategory::Unit
-            && slot.entity().is_some_and(|e| interner.resolve(e.type_ref()).eq_ignore_ascii_case("ROBO"))
+    !substrate.entities.owned_ids(owner, EntityCategory::Unit).iter().any(|&id| {
+        substrate.entities.get(id).is_some_and(|unit| {
+            interner.resolve(unit.type_ref()).eq_ignore_ascii_case("ROBO")
+        })
     })
 }
 
