@@ -37,11 +37,16 @@ pub(super) fn kite(
             }));
             (index, longest.saturating_add(3))
         });
+        let separated = |e: &Seen| {
+            deck_between(sim, (u.cell, u.on_bridge), (e.cell, e.on_bridge))
+        };
         let danger = |cell| {
             index.within(cell, *reach)
                 .filter_map(|e| {
                     let their = profiles.get(e.type_id)?;
-                    if their.ground_range <= 0 || their.rate_vs(gun) <= 0 {
+                    if their.ground_range <= 0 || their.rate_vs(gun) <= 0
+                        || (cell == u.cell && separated(e))
+                    {
                         return None;
                     }
                     Some((i64::from(their.ground_range) + 3 - i64::from(isqrt(distance_sq(e.cell, cell)))).max(0))
@@ -53,6 +58,8 @@ pub(super) fn kite(
             .filter(|e| {
                 e.kind == Kind::Infantry
                     && !e.invulnerable
+                    && e.hp > 0
+                    && !separated(e)
                     && profiles
                         .get(e.type_id)
                         .is_some_and(|t| !t.flies && gun.rate_vs(t) > 0)
@@ -165,4 +172,24 @@ fn loaded_sniper_backs_off_then_resumes_fire() {
     kite(&sim, &view, &profiles, &mut state, &mut orders);
     assert_eq!(state.orders[&1].kind, ATTACK);
     assert_eq!(state.orders[&1].target, 2);
+
+    // The nearer infantryman is below the deck. Keep the legal target.
+    let mut blocked = view.contact(2).unwrap().clone();
+    blocked.id = 3;
+    blocked.cell = (next.0 + 1, next.1);
+    let mut terrain = sim.resolved_terrain().unwrap().clone();
+    let cell = terrain.cell_mut_for_test(blocked.cell.0, blocked.cell.1).unwrap();
+    cell.bridge_facts = crate::map::bridge_facts::BridgeCellFacts {
+        raw_flags: crate::map::bridge_facts::BRIDGE_FLAG_STRUCTURAL,
+        fixed_deck_level: Some(4),
+        ..Default::default()
+    };
+    sim.install_resolved_terrain_for_new_map(terrain);
+    view.own[0].on_bridge = true;
+    view.seen.push(blocked);
+    let mut orders = Orders::new(view.owner, 61, 60);
+    state.orders.clear();
+    kite(&sim, &view, &profiles, &mut state, &mut orders);
+    assert_eq!(state.orders[&1].target, 2);
+    assert_eq!(state.orders[&1].kind, ATTACK);
 }
