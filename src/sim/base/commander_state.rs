@@ -311,6 +311,7 @@ impl std::hash::Hash for Strategy {
 /// A bomber and launcher approach to a defended building.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Barrage {
+    pub goal: (u16, u16),
     pub target: u64,
     pub since: u32,
     pub fired: Option<u32>,

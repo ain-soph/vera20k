@@ -569,6 +569,8 @@ fn barrage_waits_for_the_other_approach_and_launches_together() {
     step(&view, &mut state);
     let plan = state.barrage.as_ref().unwrap();
     assert!(plan.fired.is_none());
+    assert!(super::super::barrage::covering(plan.goal, view.seen[1].cell,
+        a.profiles.get(view.seen[1].type_id).unwrap()));
     assert_ne!(plan.sites[&10], plan.sites[&11]);
     view.own[1].cell = plan.sites[&11];
     view.frame += 30;

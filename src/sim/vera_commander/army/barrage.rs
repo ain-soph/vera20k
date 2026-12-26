@@ -5,6 +5,10 @@ use crate::sim::spawn_manager::SpawnSlotState;
 
 type Cell = (u16, u16);
 
+pub(super) fn covering(goal: Cell, cell: Cell, gun: &Profile) -> bool {
+    gun.hits_air() && distance_sq(cell, goal) <= (gun.air_range.clamp(1, 64) + 6).pow(2)
+}
+
 fn needed(aa: i64) -> usize {
     if aa < 700 {
         1
@@ -153,6 +157,7 @@ pub(super) fn coordinate(
         .filter(|b| b.target == target.id)
         .unwrap_or(Barrage {
             target: target.id,
+            goal,
             since: frame,
             ..Default::default()
         });

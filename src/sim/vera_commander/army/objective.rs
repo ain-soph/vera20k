@@ -286,8 +286,7 @@ pub(super) fn engage<'a>(
     if targets.is_empty() {
         return;
     }
-    let support = state.barrage.as_ref().and_then(|plan| targets.iter()
-        .find(|(e,_)|e.id==plan.target).map(|(e,_)|e.cell));
+    let support = state.barrage.as_ref().map(|b| b.goal);
     // Leave most of the column moving when an exposed miner passes.
     let mut miner_slots = units.len().div_ceil(3);
     for &unit in units {
@@ -308,8 +307,7 @@ pub(super) fn engage<'a>(
                 }
                 let d = distance_sq(enemy.cell, unit.cell);
                 let damage = damage_in_reach(sim, unit, p, enemy, other, d);
-                let flak = other.hits_air() && support.is_some_and(|at|
-                    distance_sq(enemy.cell,at) <= (other.air_range.clamp(1,64)+6).pow(2));
+                let flak = support.is_some_and(|at| super::barrage::covering(at, enemy.cell, other));
                 if damage == 0 || (!flak && enemy.kind == Kind::Defense && other.rate_vs(p) <= 0) {
                     return None;
                 }

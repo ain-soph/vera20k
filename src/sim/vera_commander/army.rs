@@ -3549,8 +3549,11 @@ fn advance_with_team(
         }
         // Take free shots at exposed miners on the way in. At the objective
         // keep the rest of the wave focused unless it faces a real threat.
+        let support = state.barrage.as_ref().map(|b| b.goal);
         let contacts = view.seen.iter().filter(|e| {
-            (!on_site && e.kind == Kind::Harvester)
+            support.is_some_and(|goal| profiles.get(e.type_id)
+                .is_some_and(|gun| barrage::covering(goal, e.cell, gun)))
+                || (!on_site && e.kind == Kind::Harvester)
                 || (contested
                     && (e.kind.fights() || e.kind == Kind::Defense)
                     && (!on_site || objective::threatens(e, &force, profiles)))
