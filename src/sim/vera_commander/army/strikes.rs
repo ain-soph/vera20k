@@ -86,6 +86,17 @@ pub(super) fn strike_air(
         );
         return;
     }
+    if tuning.next_gen {
+        for &jet in strike.iter().filter(|u| u.airborne && u.ammo_full) {
+            if let Some(last) = state.orders.get(&jet.id)
+                && matches!(last.kind, ATTACK | STRIKE_ATTACK)
+                && view.contact(last.target).is_some()
+                && crate::sim::commander_bridge::strike_sheltered(sim, rules, last.target)
+            {
+                orders.move_to_exact(state, jet, sorties::airfield(sim, view, jet));
+            }
+        }
+    }
     // Ready: armed and on the ground.
     let ready: Vec<&Own> = strike
         .iter()

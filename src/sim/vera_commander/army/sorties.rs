@@ -455,7 +455,7 @@ fn send_on(
 }
 
 /// Where `unit` lands: its airfield, else the middle of the base.
-fn airfield(sim: &Simulation, view: &View, unit: &Own) -> (u16, u16) {
+pub(super) fn airfield(sim: &Simulation, view: &View, unit: &Own) -> (u16, u16) {
     sim.entities()
         .get(unit.id)
         .and_then(|entity| entity.ammo()?.dock())
