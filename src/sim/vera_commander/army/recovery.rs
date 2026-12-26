@@ -67,7 +67,13 @@ pub(super) fn pull_back(
     let mut threats = BTreeMap::<(u16, u16), Vec<(&Profile, i32)>>::new();
     let mut widest = 0;
     for enemy in view.contacts() {
-        if let Some(gun) = profiles.get(enemy.type_id).filter(|p| p.ground_range > 0) {
+        let Some(hull) = profiles.get(enemy.type_id) else { continue };
+        let primary = enemy.cargo.first().filter(|_| hull.gunner)
+            .and_then(|&gunner| profiles.part(Part::Gunner(enemy.type_id, gunner)))
+            .unwrap_or(hull);
+        let riders = enemy.cargo.iter().filter(|_| hull.occupy_fire || hull.open_topped)
+            .filter_map(|&rider| profiles.part(Part::Rider(enemy.type_id, rider)));
+        for gun in std::iter::once(primary).chain(riders).filter(|p| p.ground_range > 0) {
             let reach = gun.ground_range.saturating_add(3);
             widest = widest.max(reach);
             threats.entry(enemy.cell).or_default().push((gun, reach.saturating_pow(2)));
@@ -230,7 +236,11 @@ fn a_scratched_tank_uses_a_land_bay_and_a_ship_uses_the_yard() {
     use super::tests::{engineer_at, huts_view};
     use crate::sim::arena_fixture::{clear_ground_ini, rival_arena_with_size};
     let rules = RuleSet::from_ini(&clear_ground_ini(
-        "[VehicleTypes]\n0=TANK\n1=SHIP\n[BuildingTypes]\n0=DEPOT\n1=YARD\n\
+        "[VehicleTypes]\n0=TANK\n1=SHIP\n[BuildingTypes]\n0=DEPOT\n1=YARD\n2=POST\n\
+        [POST]\nStrength=500\nCanBeOccupied=yes\nCanOccupyFire=yes\nMaxNumberOccupants=4\n\
+        [InfantryTypes]\n0=RIFLE\n[RIFLE]\nStrength=100\nSpeed=4\nOccupier=yes\nOccupyWeapon=Gun\nPrimary=Gun\n\
+        [Warheads]\n0=AP\n[AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
+        [Gun]\nDamage=40\nRange=5\nROF=30\nProjectile=Shell\nWarhead=AP\n[Shell]\nAG=yes\n\
         [TANK]\nStrength=300\nSpeed=5\n[TANK2]\nStrength=300\n\
         [SHIP]\nStrength=300\nSpeed=7\nNaval=yes\n\
         [DEPOT]\nStrength=500\nUnitRepair=yes\nNumberOfDocks=1\n\
@@ -279,6 +289,27 @@ fn a_scratched_tank_uses_a_land_bay_and_a_ship_uses_the_yard() {
     assert_eq!(state.orders[&80].target, depot);
     assert!(!state.orders.contains_key(&82));
     view.own.pop();
+    view.seen.push(Seen {
+        id: 93,
+        owner: sim.interner().get("Americans").unwrap(),
+        type_id: sim.interner().get("POST").unwrap(),
+        kind: Kind::Building,
+        cell: (17, 22),
+        hp: 500,
+        on_bridge: false,
+        cargo: vec![],
+        invulnerable: false,
+    });
+    let uses_depot = |view: &View| {
+        let mut state = ArmyState::default();
+        let mut orders = Orders::new(view.owner, 130, 130);
+        pull_back(&sim, &rules, view, &profiles, &mut state, &mut orders);
+        state.orders.get(&80).is_some_and(|o| o.kind == ENTER && o.target == depot)
+    };
+    assert!(uses_depot(&view));
+    view.seen[0].cargo.push(sim.interner().get("RIFLE").unwrap());
+    assert!(!uses_depot(&view));
+    view.seen.clear();
     view.own[3].mission = Some(MissionType::Attack);
     view.own[2].kind = Kind::Air;
     let mut state = ArmyState::default();
