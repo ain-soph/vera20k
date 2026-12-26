@@ -793,6 +793,9 @@ pub(crate) fn plan_with_roster(
     let raid_coast = tuning.next_gen && factories.naval_yards > 0 && !land_raid(view,profiles)
         && !situation.save_for_mcv && situation.approach!=Approach::LastStand
         && !view.army().any(|u|u.kind==Kind::Naval)
+        && rules.object("DEST").is_some_and(|ship| can_build_obj(ship)
+            && cost_of(sim.interner(), sim.houses(), owner, ship, rules)
+                <= money.saturating_sub(situation.building_reserve))
         && super::army::coastal_raid(sim,view,profiles,None).is_some();
     let mut want_ship = tuning.next_gen
         && !rules.npatch()
