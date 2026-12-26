@@ -393,7 +393,7 @@ fn strike_by_ways(
     log: &mut Vec<String>,
 ) {
     sorties::fly(
-        sim, dangers, profiles, view, memory, tuning, state, orders, strike,
+        sim, rules, dangers, profiles, view, memory, tuning, state, orders, strike,
     );
     // Only one detour destination fits the saved route state.
     if tuning.next_gen
