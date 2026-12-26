@@ -1312,7 +1312,7 @@ pub(super) fn supports_coil_charging(rules: &RuleSet) -> bool {
     };
     rules.object("TESLA").is_some_and(|coil| coil.overpowerable)
         && rules.object("SHK").is_some_and(|trooper| {
-            trooper.secondary().is_some_and(charges)
+            trooper.weapon_at(1).is_some_and(charges)
                 && trooper.elite_weapon_at(1).is_none_or(charges)
         })
 }

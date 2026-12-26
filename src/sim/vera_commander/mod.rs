@@ -1804,11 +1804,22 @@ fn think_with_cache(
         }
         if refineries == 0 { refinery() } else { first_war_factory() }
     };
+    // Secure the PCV prerequisite before late-game structures consume
+    // the remaining build area. A Slave Miner needs no refinery chain.
+    let grinder = || {
+        if !tuning.next_gen || !slave_miner_economy || factories.war_factories == 0
+            || !has_yard || money < 2500 || view.own.iter().any(|u| sim.interner().resolve(u.type_id) == "YAGRND")
+        { return None; }
+        let ty = rules.object("YAGRND")?;
+        (roster.can_build(sim, rules, ty) && !site_failed(sim.houses().get(&owner)?, ty.base_plan_type_index))
+            .then_some(ty.base_plan_type_index)
+    };
     state.wanted_building = power_plant(true)
         .or_else(opening)
         .or_else(first_war_factory)
         .or_else(lost_barracks)
         .or_else(air_defense)
+        .or_else(grinder)
         .or_else(|| {
         if refineries >= first_refineries && (tuning.smart_macro || money >= TECH_FIRST_CREDITS) {
             power_plant(false)
