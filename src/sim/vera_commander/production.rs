@@ -1359,31 +1359,69 @@ pub(crate) fn plan_with_roster(
             plan.naval_first = false;
         }
     }
-    if besieger.is_some() && !situation.wants_mcv && !situation.income_inactive
+    if besieger.is_some()
+        && !situation.wants_mcv
+        && !situation.income_inactive
         && factories.naval_yards > 0
     {
-        let incoming: Vec<_> = view.contacts().filter(|e| {
-            matches!(sim.interner().resolve(e.type_id), "DRED" | "CARRIER" | "BSUB")
-                && super::army::counterbattery::threatens(e, view, profiles)
-                && view.own.iter().any(|u| {
-                    profiles.get(u.type_id).is_some_and(|p| p.naval_factory)
-                        && super::army::zone_cell(sim, crate::rules::locomotor_type::MovementZone::Water, u.cell)
-                            .and_then(|cell| super::army::reachable_near(sim,
-                                crate::rules::locomotor_type::MovementZone::Water, cell, e.cell, 3)).is_some()
+        let incoming: Vec<_> = view
+            .contacts()
+            .filter(|e| {
+                matches!(
+                    sim.interner().resolve(e.type_id),
+                    "DRED" | "CARRIER" | "BSUB"
+                ) && super::army::counterbattery::threatens(e, view, profiles)
+                    && view.own.iter().any(|u| {
+                        profiles.get(u.type_id).is_some_and(|p| p.naval_factory)
+                            && super::army::zone_cell(
+                                sim,
+                                crate::rules::locomotor_type::MovementZone::Water,
+                                u.cell,
+                            )
+                            .is_some_and(|cell| {
+                                super::army::counterbattery::same_sea(sim, cell, e.cell)
+                            })
+                    })
+            })
+            .collect();
+        let submerged = incoming
+            .iter()
+            .any(|e| sim.interner().resolve(e.type_id) == "BSUB");
+        for name in if submerged {
+            ["DEST", "DLPH", "SUB", "SQD"]
+        } else {
+            ["SQD", "SUB", "DEST", "DLPH"]
+        } {
+            let Some(ty) = rules.object(name) else {
+                continue;
+            };
+            if !can_build_obj(ty) {
+                continue;
+            }
+            if incoming.iter().all(|e| {
+                view.own.iter().any(|u| {
+                    sim.interner().resolve(u.type_id) == name
+                        && !u.docked
+                        && distance_sq(u.cell, e.cell) <= 40 * 40
+                        && super::army::counterbattery::same_sea(sim, u.cell, e.cell)
                 })
-        }).collect();
-        let submerged = incoming.iter().any(|e| sim.interner().resolve(e.type_id) == "BSUB");
-        for name in if submerged {["DEST","DLPH","SUB","SQD"]} else {["SQD","SUB","DEST","DLPH"]} {
-            let Some(ty) = rules.object(name) else { continue };
-            if !can_build_obj(ty) { continue; }
-            if incoming.iter().all(|e| view.own.iter().any(|u|
-                sim.interner().resolve(u.type_id) == name && !u.docked
-                && distance_sq(u.cell,e.cell) <= 40*40
-                && super::army::reachable_near(sim, crate::rules::locomotor_type::MovementZone::Water,
-                    u.cell, e.cell, 1).is_some())) { break; }
-            if money < situation.building_reserve.saturating_add(cost_of(sim.interner(), sim.houses(), owner, ty, rules))
-            { continue; }
-            if let Some(index) = rules.type_array_index(crate::rules::object_type::ObjectCategory::Vehicle, name) {
+            }) {
+                break;
+            }
+            if money
+                < situation.building_reserve.saturating_add(cost_of(
+                    sim.interner(),
+                    sim.houses(),
+                    owner,
+                    ty,
+                    rules,
+                ))
+            {
+                continue;
+            }
+            if let Some(index) =
+                rules.type_array_index(crate::rules::object_type::ObjectCategory::Vehicle, name)
+            {
                 plan.naval.retain(|&id| id != index);
                 plan.naval.insert(0, index);
                 plan.lead[1] = 1;

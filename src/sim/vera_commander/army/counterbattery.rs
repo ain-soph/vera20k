@@ -1,6 +1,30 @@
 //! Intercept the launcher as well as its incoming payload.
 use super::*;
 
+pub(crate) fn same_sea(sim: &Simulation, from: (u16, u16), to: (u16, u16)) -> bool {
+    reachable_near(sim, MovementZone::Water, from, to, 0).is_some()
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn a_nearby_boomer_across_a_strip_of_land_is_unreachable() {
+    use crate::sim::arena_fixture::{flood, rival_arena_with_size};
+    let Some(retail) = crate::rules::retail_ini_fixture::retail_battle_rules_for_map("XMP26S6.MAP")
+    else {
+        return;
+    };
+    let rules = &retail.rules;
+    let mut sim = rival_arena_with_size(rules, 7, 64);
+    flood(
+        &mut sim,
+        rules,
+        64,
+        (0..64).flat_map(|y| (0..64).filter(|&x| x != 32 && x != 33).map(move |x| (x, y))),
+    );
+    assert!(same_sea(&sim, (31, 24), (27, 24)));
+    assert!(!same_sea(&sim, (31, 24), (34, 24)));
+}
+
 pub(crate) fn threatens(e: &Seen, view: &View, profiles: &Profiles) -> bool {
     if e.invulnerable || !matches!(e.kind, Kind::Naval | Kind::Vehicle) {
         return false;
@@ -61,7 +85,7 @@ pub(super) fn respond(
                 !orders.held(s.id)
                     && !s.docked
                     && distance_sq(s.cell, e.cell) <= if p.underwater { 64 * 64 } else { 32 * 32 }
-                    && (!p.underwater || reachable_near(sim, MovementZone::Water, s.cell, e.cell, 1).is_some())
+                    && (!p.underwater || same_sea(sim, s.cell, e.cell))
                     && profiles.get(s.type_id).is_some_and(|gun| {
                         let r = gun.ground_range.clamp(1, 32);
                         gun.rate_vs(p) > 0
