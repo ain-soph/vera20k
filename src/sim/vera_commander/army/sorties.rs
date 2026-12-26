@@ -377,7 +377,12 @@ pub(super) fn fly(
         if tuning.next_gen && unit.ammo_full && seen.is_some()
             && target.is_some_and(|id| crate::sim::commander_bridge::strike_sheltered(sim, rules, id))
         {
-            now = FlightLeg::CalledOff;
+            state.orders.remove(&unit.id);
+            if target == state.strike_target { state.strike_target = None; }
+            let home = airfield(sim, view, unit);
+            let turn = ways.next(sim, dangers, profiles, unit, home);
+            send_on(state, orders, unit, turn, false);
+            continue;
         }
         if now == FlightLeg::Out
             && let (Some(target), Some(cell)) = (target, cell)

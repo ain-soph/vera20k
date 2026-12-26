@@ -163,7 +163,9 @@ pub(super) fn strike_air(
         let mut best: Option<((u8, i64), &Seen, bool)> = None;
         for object in &view.seen {
             let id = object.id;
-            if claimed.contains(&id) {
+            if claimed.contains(&id)
+                || (tuning.next_gen && crate::sim::commander_bridge::strike_sheltered(sim, rules, id))
+            {
                 continue;
             }
             let Some(profile) = profiles.get(object.type_id) else {
