@@ -3691,7 +3691,7 @@ fn advance_with_team(
     }
     orders.attack_move(state, &behind, center);
     if tuning.next_gen && tuning.multi_tactics {
-        staging::spread(view,profiles,state,orders,&mut marching,center,step);
+        staging::spread(view, profiles, state, orders, &mut marching, tuning.leash, step);
     }
     orders.attack_move(state, &marching, step);
 }

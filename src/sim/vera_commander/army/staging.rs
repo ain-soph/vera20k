@@ -101,9 +101,10 @@ pub(super) fn spread(
     state: &mut ArmyState,
     orders: &mut Orders<'_>,
     marching: &mut Vec<&Own>,
-    from: (u16, u16),
+    leash: i32,
     to: (u16, u16),
 ) {
+    let Some(from) = marching.iter().find(|u|u.airborne).map(|u|u.cell) else {return;};
     if from == to || marching.iter().filter(|u| u.airborne).take(3).count() < 3 {
         return;
     }
@@ -121,16 +122,16 @@ pub(super) fn spread(
     if radius == 0 {
         return;
     }
-    let spacing = (radius * 2 + 1).min(4);
+    let spacing = (radius * 2 + 1).min(3);
     let mut index = 0;
     let mut used = BTreeSet::new();
     marching.retain(|&u| {
         if !u.airborne || orders.held(u.id) || u.docked {
             return true;
         }
-        let (x, y) = air_slot(from, to, index, spacing);
+        let (x, y) = air_slot(to, index, spacing);
         index += 1;
-        if x >= view.map_size.0 || y >= view.map_size.1 || !used.insert((x, y)) {
+        if distance_sq((x,y),to)>leash.saturating_mul(leash) || x >= view.map_size.0 || y >= view.map_size.1 || !used.insert((x, y)) {
             return true;
         }
         if view.contacts().any(|e| {
@@ -148,28 +149,23 @@ pub(super) fn spread(
     });
 }
 
-fn air_slot(from: (u16, u16), to: (u16, u16), index: usize, spacing: i32) -> (u16, u16) {
-    let x = i32::from(to.0) - i32::from(from.0);
-    let y = i32::from(to.1) - i32::from(from.1);
-    let dx = if 2 * x.abs() < y.abs() { 0 } else { x.signum() };
-    let dy = if 2 * y.abs() < x.abs() { 0 } else { y.signum() };
-    let side = [0, -1, 1, -2, 2, -3, 3, -4, 4][index % 9] * spacing;
-    let depth = ((index / 9) % 3) as i32 * spacing.min(3);
-    let coord = |v: i32| v.clamp(0, u16::MAX as i32) as u16;
-    (
-        coord(i32::from(to.0) - side * dy - depth * dx),
-        coord(i32::from(to.1) + side * dx - depth * dy),
-    )
+fn air_slot(to: (u16, u16), index: usize, spacing: i32) -> (u16, u16) {
+    // Keep the entire formation inside the normal nine-cell arrival radius,
+    // including on diagonal advances.
+    let offset = [0,-1,1,-2,2];
+    let coord = |v: u16,i:usize| (i32::from(v) + spacing * offset[i%5]).clamp(0,u16::MAX as i32) as u16;
+    (coord(to.0,index),coord(to.1,index/5))
 }
 
 #[cfg(all(test, tests_sim_commander))]
 #[test]
 fn flak_approach_separates_adjacent_air_units() {
     for destination in [(40, 20), (40, 40)] {
-        let slots: Vec<_> = (0..15)
-            .map(|i| air_slot((20, 20), destination, i, 3))
+        let slots: Vec<_> = (0..25)
+            .map(|i| air_slot(destination, i, 3))
             .collect();
         for (i, &p) in slots.iter().enumerate() {
+            assert!(distance_sq(destination,p) <= 9*9);
             assert!(slots[..i].iter().all(|&q| distance_sq(p, q) >= 9));
         }
     }
