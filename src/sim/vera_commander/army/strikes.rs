@@ -692,7 +692,7 @@ pub(super) fn screen_air(
             })
             .collect();
         // Dual-purpose ships keep their surface orders outside an intercept.
-        if contacts.is_empty() && (p.hits_ground() || p.hits_ships) {
+        if contacts.is_empty() && p.hits_ground() {
             return true;
         }
         let Some(water) = reach_at(sim, MovementZone::Water, ship.cell) else {

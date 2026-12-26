@@ -511,11 +511,13 @@ fn aa_ships_intercept_and_break_off_under_surface_fire() {
 
     view.seen.remove(0);
     let hybrid = &view.own[3];
-    let mut naval = vec![hybrid];
+    let mut naval = vec![&view.own[2], hybrid];
     let mut orders = Orders::new(view.owner, 1, view.frame);
     super::super::strikes::screen_air(
         &arena.sim, &view, &arena.profiles, &mut ArmyState::default(), &mut orders, &mut naval,
     );
-    assert_eq!(naval.len(), 1);
-    assert!(orders.into_groups().is_empty());
+    assert_eq!(naval.iter().map(|u| u.id).collect::<Vec<_>>(), [4]);
+    assert!(orders.into_groups().into_iter().flatten().any(|order| {
+        matches!(order.payload, Command::Move { entity_id: 3, .. })
+    }));
 }
