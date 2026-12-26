@@ -790,9 +790,13 @@ pub(crate) fn plan_with_roster(
     let bombardment = |p: &Profile| {
         p.kind == Kind::Naval && p.ground_range >= 14 && p.rate_vs_buildings() > 0
     };
+    let raid_coast = tuning.next_gen && factories.naval_yards > 0 && !land_raid(view,profiles)
+        && !situation.save_for_mcv && situation.approach!=Approach::LastStand
+        && !view.army().any(|u|u.kind==Kind::Naval)
+        && super::army::coastal_raid(sim,view,profiles,None).is_some();
     let mut want_ship = tuning.next_gen
         && !rules.npatch()
-        && situation.naval_reach
+        && (situation.naval_reach || raid_coast)
         && factories.naval_yards > 0
         && !situation.save_for_mcv
         && situation.approach != Approach::LastStand
@@ -808,7 +812,7 @@ pub(crate) fn plan_with_roster(
         let has_factory = match kind {
             UnitChoiceKind::Unit => factories.war_factories > 0,
             UnitChoiceKind::NavalUnit => {
-                factories.naval_yards > 0 && (situation.naval_reach || situation.ferry)
+                factories.naval_yards > 0 && (situation.naval_reach || situation.ferry || raid_coast)
             }
             UnitChoiceKind::Infantry => factories.barracks > 0,
             UnitChoiceKind::Aircraft => factories.airfields > 0,
@@ -933,7 +937,7 @@ pub(crate) fn plan_with_roster(
                 continue;
             }
             // Warships only where water reaches the enemy.
-            if profile.kind == Kind::Naval && !situation.naval_reach {
+            if profile.kind == Kind::Naval && !situation.naval_reach && !(raid_coast && object.id=="DEST") {
                 continue;
             }
             // Land units only where they reach the enemy or transports carry
@@ -1148,7 +1152,7 @@ pub(crate) fn plan_with_roster(
             && kind == UnitChoiceKind::NavalUnit
             && transport.is_none()
             && let Some(at) = scored.iter().position(|entry| {
-                profiles.get(entry.2).is_some_and(bombardment)
+                (if raid_coast {sim.interner().resolve(entry.2)=="DEST"} else {profiles.get(entry.2).is_some_and(bombardment)})
                     && rules.type_array_at(category, entry.1).is_some_and(|ty| {
                         cost_of(sim.interner(), sim.houses(), owner, ty, rules)
                             <= money.saturating_sub(situation.building_reserve)
