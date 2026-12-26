@@ -24,8 +24,16 @@ pub(super) fn regroup(
     let ground = group.iter().any(|u| !u.airborne);
     let air = group.iter().any(|u| u.airborne);
     // A strategic report may be well behind the front of its group.
-    let radius = group.iter().map(|unit| isqrt(distance_sq(center, unit.cell)))
-        .chain([isqrt(distance_sq(center, state.step)), 6]).max().unwrap_or(6);
+    let radius = group
+        .iter()
+        .map(|unit| isqrt(distance_sq(center, unit.cell)))
+        .chain([isqrt(distance_sq(center, state.step)), 6])
+        .max()
+        .unwrap_or(6);
+    // A deep rank can extend past every current unit. Bound both axes
+    // by the last row, four sideways cells and the two-cell reach search.
+    let (depth, _) = slot(3, group.len() - 1);
+    let radius = radius.max((depth + 4 + 2) * 2);
     let guns: Vec<_> = view
         .contacts()
         .filter_map(|e| {
@@ -53,32 +61,45 @@ pub(super) fn regroup(
         })
         .collect();
     let safe = |at, margin: i32| {
-        guns.iter()
-            .all(|&(cell, r)| {
-                let reach = r.saturating_add(margin);
-                distance_sq(at, cell) > reach.saturating_mul(reach)
-            })
+        guns.iter().all(|&(cell, r)| {
+            let reach = r.saturating_add(margin);
+            distance_sq(at, cell) > reach.saturating_mul(reach)
+        })
     };
     if safe(state.step, 1) || !safe(center, 1) || group.iter().any(|u| !safe(u.cell, 0)) {
         return false;
     }
     let mut assigned = 0;
-    for (index, &u) in group.iter().enumerate() {
+    // Keep the front on the safe centroid line. Count rows separately so
+    // a single launcher never ends up at the exposed end of a tank rank.
+    let mut ranks = [0; 4];
+    let mut occupied = BTreeSet::new();
+    for &u in group {
         if orders.held(u.id) || u.docked || u.deployed || u.deploy_transitioning {
             continue;
         }
-        let offset = (index % 7) as i32 - 3;
-        let line = sideways(center, center, state.step, offset);
+        let Some(hull) = profiles.get(u.type_id) else {
+            continue;
+        };
+        let p = u
+            .cargo
+            .first()
+            .filter(|_| hull.gunner)
+            .and_then(|&g| profiles.part(Part::Gunner(u.type_id, g)))
+            .unwrap_or(hull);
+        let rank = rank(p.repairs, p.ground_range, p.hits_air());
+        let (depth, offset) = slot(rank, ranks[rank]);
+        ranks[rank] += 1;
+        let line = place(center, state.step, depth, offset);
         let goal = match reach_of(sim, profiles, u) {
             Some(reach) => reach_cell(sim, reach, line, 2),
             None if u.airborne => Some(line),
             _ => None,
         };
-        let Some(goal) =
-            goal.filter(|&cell| safe(cell, 1) && !orders.blocks_ground_cell(cell, false))
-        else {
-            continue;
-        };
+        // Without a safe slot, stop the previous advance where it is safe.
+        let goal = goal.filter(|&cell| {
+            safe(cell, 1) && !orders.blocks_ground_cell(cell, false) && occupied.insert(cell)
+        }).unwrap_or(u.cell);
         if distance_sq(u.cell, goal) > 4 {
             orders.move_to(state, &[u], goal);
         } else if state
@@ -92,4 +113,56 @@ pub(super) fn regroup(
         assigned += 1;
     }
     assigned > 0
+}
+
+// Integer basis vectors keep adjacent diagonal slots distinct.
+fn place(c: (u16, u16), to: (u16, u16), depth: i32, side: i32) -> (u16, u16) {
+    let x = i32::from(to.0) - i32::from(c.0);
+    let y = i32::from(to.1) - i32::from(c.1);
+    let dx = if 2 * x.abs() < y.abs() { 0 } else { x.signum() };
+    let dy = if 2 * y.abs() < x.abs() { 0 } else { y.signum() };
+    let coord = |v: i32| v.clamp(0, u16::MAX as i32) as u16;
+    (
+        coord(i32::from(c.0) - depth * dx - side * dy),
+        coord(i32::from(c.1) - depth * dy + side * dx),
+    )
+}
+
+fn rank(repair: bool, range: i32, aa: bool) -> usize {
+    if repair {
+        3
+    } else if range >= 8 {
+        2
+    } else if aa {
+        1
+    } else {
+        0
+    }
+}
+
+fn slot(rank: usize, index: usize) -> (i32, i32) {
+    let offset = [0, -1, 1, -2, 2, -3, 3, -4, 4][index % 9];
+    (rank as i32 + 4 * (index / 9) as i32, offset)
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn assault_ranks_screen_support_and_use_distinct_slots() {
+    let roles = [
+        rank(false, 5, false),
+        rank(false, 5, true),
+        rank(false, 10, false),
+        rank(true, 0, false),
+    ];
+    assert_eq!(roles, [0, 1, 2, 3]);
+    let slots: BTreeSet<_> = roles
+        .into_iter()
+        .flat_map(|r| (0..18).map(move |i| slot(r, i)))
+        .collect();
+    assert_eq!(slots.len(), 72);
+    let diagonal: BTreeSet<_> = slots
+        .iter()
+        .map(|&(d, s)| place((20, 20), (28, 28), d, s))
+        .collect();
+    assert_eq!(diagonal.len(), 72);
 }
