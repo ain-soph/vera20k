@@ -190,6 +190,7 @@ fn shots(state: &ArmyState, id: u64) -> usize {
 #[test]
 fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
     let mut f = Field::new();
+    f.sim.spawn_object("TANK", "Americans", 12, 16, 0, &f.rules).unwrap();
     for x in [43, 24] {
         f.sim.spawn_object("TANK", "Russians", x, 20, 0, &f.rules).unwrap();
     }
