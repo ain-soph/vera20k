@@ -322,7 +322,12 @@ pub(super) fn engineers(
         .collect();
     free_engineers.sort_by_key(|unit| (!state.hut_trips.contains_key(&unit.id), unit.id));
     for engineer in free_engineers {
-        let current_trip = state.hut_trips.get(&engineer.id).map(|trip| trip.hut);
+        let current_trip = state.hut_trips.get(&engineer.id).map(|trip| trip.hut).or_else(|| {
+            // An engineer just unloaded at a tech site may already have a
+            // capture order before the walking trip has been registered.
+            state.orders.get(&engineer.id).filter(|o| tuning.next_gen && o.kind == CAPTURE
+                && frame.saturating_sub(o.frame) < 180).map(|o| o.target)
+        });
         // A broken bridge first while the land army cannot reach the enemy:
         // mending it may open the way. Else a tech building, else any broken
         // bridge (`MendBridges=`): a mended bridge opens the way to ore and
@@ -364,6 +369,7 @@ pub(super) fn engineers(
         tech_candidates.sort_by_key(|tech| {
             (
                 current_trip != Some(tech.0),
+                tuning.next_gen && view.contact(tech.0).is_some_and(|o| view.enemies.contains(&o.owner)),
                 distance_sq(tech.1, engineer.cell),
                 tech.0,
             )
@@ -881,11 +887,18 @@ pub(super) fn deny_enemy_tech(
         let defended = view.contacts().any(|e| (e.kind.fights() || e.kind == Kind::Defense)
             && distance_sq(e.cell, site.cell) <= 64
             && profiles.get(e.type_id).is_some_and(|p| p.hits_ground()));
-        if !outpost && !deny_after_capture_check(hut_given_up(state, site.id, view.frame), defended, engineer) {
+        // A passing fleet used to drop its target as soon as a defender moved
+        // away, giving the owner time to repair between salvos.
+        let continuing = |u: &Own| u.kind == Kind::Naval && state.orders.get(&u.id)
+            .is_some_and(|o| o.kind == ATTACK && o.target == site.id);
+        let start = outpost || deny_after_capture_check(hut_given_up(state, site.id, view.frame), defended, engineer);
+        if !outpost && engineer {
             continue;
         }
         let Some(target) = profiles.get(site.type_id) else { continue };
-        for u in view.army() {
+        let mut candidates: Vec<_> = view.army().filter(|u| start || continuing(u)).collect();
+        candidates.sort_by_key(|u| (!continuing(u), u.kind != Kind::Naval, u.id));
+        for u in candidates {
             if u.docked || orders.held(u.id) || !matches!(u.kind, Kind::Naval | Kind::Vehicle | Kind::Infantry) {
                 continue;
             }
