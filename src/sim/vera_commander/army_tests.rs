@@ -4404,10 +4404,13 @@ impl FerryField {
         let rules = RuleSet::from_ini(&clear_ground_ini(
             "[Countries]\n0=Americans\n1=Russians\n\
              [Americans]\nSide=GDI\n[Russians]\nSide=Nod\n\
-             [VehicleTypes]\n0=LCRF\n1=MTNK\n[BuildingTypes]\n0=GAREFN\n\
+             [VehicleTypes]\n0=LCRF\n1=MTNK\n2=GUNNER\n[BuildingTypes]\n0=GAREFN\n\
              [LCRF]\nStrength=400\nCost=900\nSpeed=8\nPassengers=5\nSizeLimit=3\n\
              MovementZone=Amphibious\n\
              [MTNK]\nStrength=300\nCost=700\nSpeed=7\n\
+             [GUNNER]\nStrength=300\nSpeed=7\nPrimary=Cannon\n\
+             [Cannon]\nDamage=100\nROF=20\nRange=10\nProjectile=Shot\nWarhead=AP\n\
+             [Shot]\nAG=yes\n[Warheads]\n0=AP\n[AP]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n\
              [GAREFN]\nStrength=900\nCost=2000\nRefinery=yes\n",
         ))
         .unwrap();
@@ -5228,4 +5231,22 @@ fn crossing_watch_uses_the_home_bank_or_the_middle_of_a_narrow_strip() {
         (42..=58).contains(&x) && y.abs_diff(50) >= 5
     }), Some((50, 50)));
     assert_eq!(crossing_post(&path, home, 15, |_| false, |_| false), None);
+}
+
+#[test]
+fn ferry_aborts_an_exposed_landing_and_selects_another_beach() {
+    let mut f=FerryField::new();
+    let mut state=f.crossing();
+    let tuning=BrainTuning{next_gen:true,..finishing()};
+    f.view.seen.push(Seen{id:80, owner:f.sim.interner().get("Russians").unwrap(),
+        type_id:f.sim.interner().get("GUNNER").unwrap(),kind:Kind::Vehicle,cell:(44,30),hp:300,
+        on_bridge:false,cargo:vec![],invulnerable:false});
+    let shore=[(50,(52,30),f.refinery)];
+    f.think(&tuning,&mut state,&shore);
+    assert_eq!(state.trips[0].leg,Leg::Returning);
+    assert!(state.landing.is_none());
+    f.think(&tuning,&mut state,&shore);
+    let at=state.landing.unwrap();
+    assert!(distance_sq(at,(44,30))>13*13);
+    assert!((40..=41).contains(&at.0));
 }
