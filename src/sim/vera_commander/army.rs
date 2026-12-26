@@ -1368,6 +1368,9 @@ pub(crate) fn think_keeping(
     if tuning.next_gen && state.mode != Mode::Retreat {
         sniper::kite(sim, view, profiles, state, orders);
     }
+    if tuning.next_gen {
+        kite::evade_naval_aa(sim, view, profiles, state, orders);
+    }
     if tuning.kite_air {
         kite::kite_air(sim, view, profiles, state, orders, log);
     }
