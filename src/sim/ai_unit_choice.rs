@@ -629,6 +629,17 @@ fn smart_macro_defers_harvester(
         .vera_commander()
         .map_or(0, |commander| commander.plan().reserve.max(0));
 
+    // With income still running, a second miner must not consume the
+    // replacement yard budget before the normal chooser sees the MCV.
+    if brain.next_gen && reserve > 0 && money < reserve.saturating_add(harvester_cost)
+        && house.vera_commander().and_then(|c| c.plan().unit.first().copied())
+            .and_then(|idx| rules.type_array_at(ObjectCategory::Vehicle, idx))
+            .and_then(|ty| ty.deploys_into.as_deref())
+            .and_then(|name| rules.object(name)).is_some_and(|ty| ty.construction_yard)
+    {
+        return true;
+    }
+
     // Check if a refinery is actively under construction (giving its remaining
     // balance owed) or chosen as the next building.
     let mut refinery_owed = 0i32;

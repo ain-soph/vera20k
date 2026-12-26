@@ -1282,7 +1282,7 @@ fn think_with_cache(
             }
             _ => continue,
         }
-        if expand_early && !has_mcv && !mcv_coming {
+        if (expand_early || (tuning.next_gen && !has_yard)) && !has_mcv && !mcv_coming {
             mcv_coming = factory
                 .object()
                 .map(|object| object.type_id)
@@ -1356,7 +1356,11 @@ fn think_with_cache(
     // An MCV its player may not build yet: the building it lacks, such as
     // the service depot the retail MCVs need and the original AI's base plan
     // leaves out (`AIBuildThis=no`, `McvPrerequisites=`).
-    let mcv_prerequisite = if tuning.mcv_prerequisites && wants_mcv && has_yard {
+    // Keep a replacement buildable before losing the only yard, even on
+    // an island where there is no land expansion to trigger a depot.
+    let insure_yard = tuning.next_gen && yard_count == 1 && !committed_mcv
+        && factories.war_factories > 0 && refineries >= REFINERIES_FIRST;
+    let mcv_prerequisite = if tuning.mcv_prerequisites && (wants_mcv || insure_yard) && has_yard {
         mcv_prerequisite_with_roster(sim, rules, &view, Some(&roster))
     } else {
         None
@@ -1468,7 +1472,7 @@ fn think_with_cache(
         hold_jets: tuning.air_lessons
             && army::air_marks(&state.army, frame).count() >= army::AIR_LESSON_HOLD,
         stranded_army: stranded_army(tuning, land_reach, factories.naval_yards, has_yard, has_mcv),
-        save_for_mcv: early_mcv,
+        save_for_mcv: early_mcv || (tuning.next_gen && !has_yard && !committed_mcv),
         income_inactive: !army::strategy::income_active(
             &view,
             sim,
@@ -1883,6 +1887,17 @@ fn think_with_cache(
         Some(&roster),
     );
     plan.reserve = situation.building_reserve;
+    // The chooser exempts the MCV itself from this reserve. Keep the
+    // replacement budget protected while other factories can still spend.
+    if tuning.next_gen && !has_yard && !has_mcv && factories.war_factories > 0
+        && let Some(mcv) = house_mcv(sim, rules, owner)
+        && (mcv_coming || roster.can_build(sim, rules, mcv))
+    {
+        let price = crate::sim::world::cost_of(sim.interner(), sim.houses(), owner, mcv, rules);
+        if !situation.income_inactive || money >= price || mcv_coming {
+            plan.reserve = plan.reserve.max(price);
+        }
+    }
     let tops = |plan: &Plan| {
         (
             plan.unit.first().copied(),

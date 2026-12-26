@@ -2903,6 +2903,26 @@ fn depot_think(
     state
 }
 
+#[test]
+fn next_gen_prepares_the_depot_without_an_expansion_order() {
+    let (rules, sim, owner) = depot_arena();
+    let tuning = BrainTuning { next_gen: true, mcv_prerequisites: true, ..Default::default() };
+    let state = depot_think(&rules, &sim, owner, &tuning);
+    assert_eq!(state.wanted_building, rules.building_type_index("NADEPT"));
+    assert!(state.plan.unit.is_empty());
+
+    let mut sim = sim;
+    sim.spawn_object("NADEPT", "Russians", 16, 16, 0, &rules).unwrap();
+    let profiles = model::Profiles::new(sim.interner(), &rules);
+    let yard = view::View::read(&sim, &rules, &profiles, owner, false, false).unwrap()
+        .own.iter().find(|u| sim.interner().resolve(u.type_id) == "NACNST").unwrap().id;
+    sim.despawn_entity_for_test(yard);
+    let replacement = depot_think(&rules, &sim, owner, &tuning);
+    assert_eq!(replacement.plan.reserve, 3000);
+    assert_eq!(replacement.plan.unit.first().copied(),
+        rules.type_array_index(crate::rules::object_type::ObjectCategory::Vehicle, "SMCV"));
+}
+
 /// A commander that wants an MCV its player may not build builds the
 /// missing service depot first (`McvPrerequisites=`), then the MCV. Without
 /// the key it waits for an MCV that never comes.
