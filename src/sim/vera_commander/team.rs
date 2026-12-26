@@ -1241,17 +1241,17 @@ fn build_brief(plan: &TeamPlan, snapshots: &[MemberSnapshot], member: InternedId
         && let Some(target) = sector
         && let Some(own) = snapshots.iter().find(|s| s.id == member)
     {
-        let own_dist = isqrt(distance_sq(own.report.rally, target));
-        let max_dist = front_attackers
-            .iter()
-            .filter(|&&id| id != member)
-            .filter_map(|id| snapshots.iter().find(|s| s.id == *id))
-            .map(|s| isqrt(distance_sq(s.report.rally, target)))
-            .max()
-            .unwrap_or(own_dist);
-        let delta = (max_dist - own_dist).max(0);
-        if delta >= 18 {
-            launch_delay = ((delta - 10) * 7).clamp(0, MAX_LAUNCH_DELAY as i32) as u32;
+        let eta = |s:&MemberSnapshot| s.report.approach_time
+            .filter(|&(sector,_)|sector==target).map(|(_,frames)|frames);
+        for &id in front_attackers.iter().filter(|&&id|id!=member){
+            let Some(other)=snapshots.iter().find(|s|s.id==id) else {continue};
+            let delay=if let (Some(a),Some(b))=(eta(own),eta(other)){
+                b.saturating_sub(a).saturating_sub(30)
+            } else {
+                let delta=isqrt(distance_sq(other.report.rally,target))-isqrt(distance_sq(own.report.rally,target));
+                if delta>=18 {((delta-10)*7) as u32} else {0}
+            };
+            launch_delay=launch_delay.max(delay.min(MAX_LAUNCH_DELAY));
         }
     }
 
@@ -1311,6 +1311,7 @@ mod tests {
                 front_defense: 5000,
                 front_raw_odds: 90,
                 front_score: 1000,
+                approach_time: None,
                 mode: Mode::Gather,
                 mode_frame: 0,
                 army_centroid: base,
@@ -1473,6 +1474,15 @@ mod tests {
         let brief_far = build_brief(&plan, &snaps, far);
         assert_eq!(brief_far.launch_delay, 0);
         assert!(brief_near.launch_delay > 0 && brief_near.launch_delay <= MAX_LAUNCH_DELAY);
+
+        // A nearer ally may have the slower column or a bridge detour.
+        let mut timed=snaps;
+        timed[0].report.approach_time=Some(((100,20),950));
+        timed[1].report.approach_time=Some(((100,20),760));
+        assert_eq!(build_brief(&plan,&timed,near).launch_delay,0);
+        assert_eq!(build_brief(&plan,&timed,far).launch_delay,160);
+        timed[0].report.approach_time=Some(((20,20),950));
+        assert_eq!(build_brief(&plan,&timed,far).launch_delay,0);
 
         // If the far ally gets repelled early while nobody else advances, abort to Buildup.
         s_far.report.retreat_frame = 5160;
@@ -2271,6 +2281,7 @@ mod tests {
                     front_defense: 4800,
                     front_raw_odds: 95,
                     front_score: 1200,
+                    approach_time: None,
                     mode: Mode::Gather,
                     mode_frame: 3800,
                     army_centroid: (16, 18),

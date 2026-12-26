@@ -2658,6 +2658,27 @@ pub(crate) fn think_keeping(
             front_defense: proposal.defense,
             front_raw_odds: proposal.raw_odds,
             front_score: proposal.score,
+            approach_time: team_brief.and_then(|brief| {
+                let sector = brief.sector?;
+                let prior = sim.houses().get(&view.owner)?.vera_commander()?.team.report;
+                if brief.posture == TeamPosture::Assault {
+                    // Freeze the staging estimate. Once the far army moves, its
+                    // decreasing remaining distance must not shorten our delay.
+                    return prior?.approach_time.filter(|&(goal,_)|goal==sector);
+                }
+                if brief.posture != TeamPosture::Stage || commit_pool.is_empty() {
+                    return None;
+                }
+                let mut speeds: Vec<_> = commit_pool.iter()
+                    .filter_map(|u| profiles.get(u.type_id))
+                    .filter(|p| !p.flies && p.speed > 0)
+                    .map(|p| p.speed).collect();
+                speeds.sort_unstable();
+                let speed = *speeds.get(speeds.len()/4)?;
+                let way = dangers.and_then(|d|army_way(sim,profiles,d,&commit_pool,state.rally,sector));
+                let turns = way.as_ref().map_or(&[][..],|w|w.turns.as_slice());
+                Some((sector, approach_frames(state.rally,sector,turns,speed)))
+            }),
             mode: state.mode,
             mode_frame: state.mode_frame,
             army_centroid: centroid(&land).unwrap_or(state.rally),
@@ -2666,6 +2687,27 @@ pub(crate) fn think_keeping(
         }
     });
     (outlook, team_report)
+}
+
+// Use the slow quartile of the assembled ground force. A single trailing
+// specialist should not determine the departure of an entire allied army.
+fn approach_frames(from:(u16,u16), goal:(u16,u16), turns:&[(u16,u16)], speed:i32)->u32{
+    let mut prev=from;
+    let mut length=0u32;
+    for &cell in turns.iter().chain([&goal]){
+        length=length.saturating_add(isqrt(distance_sq(prev,cell)) as u32);
+        prev=cell;
+    }
+    length.saturating_mul(128)/(speed.max(1) as u32)
+}
+
+#[cfg(all(test,tests_sim_commander))]
+#[test]
+fn approach_frames_include_detours_and_column_speed(){
+    let direct=approach_frames((10,10),(40,10),&[],8);
+    assert_eq!(direct,480);
+    assert_eq!(approach_frames((10,10),(40,10),&[(10,30),(40,30)],8),1120);
+    assert_eq!(approach_frames((10,10),(40,10),&[],4),direct*2);
 }
 
 /// Cells the rally point keeps beyond the base's front.
