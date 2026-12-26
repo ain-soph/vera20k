@@ -75,15 +75,18 @@ pub(super) fn cover(
             })
             .collect();
         threats.sort_unstable_by_key(|(e, _)| (distance_sq(e.cell, gun.cell), e.id));
-        let mut ready: Vec<_> = guards
-            .map(|(u, p)| {
-                let threat = threats.iter().find_map(|&(e, their)| {
-                    (objective::damage_in_reach(sim, u, p, e, their, distance_sq(e.cell, u.cell))
-                        > 0)
-                    .then_some(e)
-                });
-                (u, p, threat)
+        let next_target = |u: &Own, p: &Profile, orders: &Orders<'_>| {
+            threats.iter().find_map(|&(enemy, their)| {
+                if !orders.needs_fire(enemy) {
+                    return None;
+                }
+                let distance = distance_sq(enemy.cell, u.cell);
+                let damage = objective::damage_in_reach(sim, u, p, enemy, their, distance);
+                (damage > 0).then_some((enemy, damage))
             })
+        };
+        let mut ready: Vec<_> = guards
+            .map(|(u, p)| (u, p, next_target(u, p, orders)))
             .collect();
         ready.sort_by_key(|(u, p, e)| {
             (
@@ -96,9 +99,18 @@ pub(super) fn cover(
         let incoming = threats.len();
         let count = reserve.min(ready.len()).min((1 + incoming).max(2));
         reserve -= count;
-        for (u, _, threat) in ready.into_iter().take(count) {
-            if let Some(e) = threat {
-                orders.attack(state, &[u], e);
+        for (u, p, threat) in ready.into_iter().take(count) {
+            // Earlier escorts and the advancing force share this damage budget.
+            let shot = threat.and_then(|(enemy, damage)| {
+                if orders.needs_fire(enemy) {
+                    Some((enemy, damage))
+                } else {
+                    next_target(u, p, orders)
+                }
+            });
+            if let Some((enemy, damage)) = shot {
+                orders.assign_damage(enemy, damage);
+                orders.attack(state, &[u], enemy);
             } else if distance_sq(u.cell, gun.cell) > 9
                 && let Some(reach) = reach_of(sim, profiles, u)
                 && let Some(cell) = reach_cell(sim, reach, toward(gun.cell, u.cell, 2), 1)

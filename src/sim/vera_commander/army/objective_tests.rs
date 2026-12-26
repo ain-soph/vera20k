@@ -286,6 +286,23 @@ fn next_gen_ends_a_pursuit_when_the_leader_waits_for_the_column() {
 }
 
 #[test]
+fn escorts_share_fire_with_each_other_and_the_advancing_column() {
+    let f = Field::new();
+    let launcher = Own { type_id: f.key("ARTYTRUCK"), ..f.tank(1) };
+    let mut view = huts_view(1000, vec![launcher, f.tank(2), f.tank(3), f.tank(4)], vec![]);
+    view.seen.push(f.enemy(55, "TANK", (13, 10), 1));
+    view.seen.push(f.enemy(56, "TANK", (14, 10), 300));
+    let mut state = ArmyState::default();
+    let mut orders = Orders::new(view.owner, 1, view.frame);
+    escorts::cover(&f.sim, &view, &f.profiles, &mut state, &mut orders,
+        &view.army().collect::<Vec<_>>(), &[1]);
+    assert_eq!(state.orders[&2].target, 55);
+    assert_eq!(state.orders[&3].target, 56);
+    assert!(!orders.needs_fire(&view.seen[0]));
+    assert!(!orders.held(4));
+}
+
+#[test]
 fn escorts_stay_with_the_launcher_and_engage_a_rusher() {
     let f = Field::new();
     let truck = Own { type_id: f.key("ARTYTRUCK"), ..f.tank(1) };
