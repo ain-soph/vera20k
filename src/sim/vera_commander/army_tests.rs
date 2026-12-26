@@ -1959,8 +1959,13 @@ fn multi_tactics_superweapon_safety_allies_invulnerable_footprints_and_bridges()
     );
     assert!(!formation::exposed_remnant(&memory, &profiles, 900, 100));
     memory.objects.get_mut(&900).unwrap().seen = 20_000;
-    assert!(formation::exposed_remnant(&memory, &profiles, 900, 20_000));
-    assert!(!formation::exposed_remnant(&memory, &profiles, 900, 20_100));
+    let mut surveyed = memory.clone();
+    surveyed.destroyed = 1000;
+    assert!(!formation::exposed_remnant(&surveyed, &profiles, 900, 20_000));
+    surveyed.mark_explored((2, 10), 19_950);
+    surveyed.mark_explored((18, 10), 19_950);
+    assert!(formation::exposed_remnant(&surveyed, &profiles, 900, 20_000));
+    assert!(!formation::exposed_remnant(&surveyed, &profiles, 900, 20_100));
     memory.objects.get_mut(&900).unwrap().seen = 100;
     let mut view_land = huts_view(500, Vec::new(), Vec::new());
     view_land.map_size = (40, 40);
