@@ -279,7 +279,7 @@ pub(super) fn engineers(
     log: &mut Vec<String>,
 ) {
     let safe = |cell: (u16, u16)| {
-        !view.seen.iter().any(|enemy| {
+        !view.seen.iter().chain(view.formation_members().filter(|_| tuning.next_gen)).any(|enemy| {
             (enemy.kind.fights() && distance_sq(enemy.cell, cell) <= 64)
                 || ((enemy.kind == Kind::Defense || !enemy.cargo.is_empty())
                     && distance_sq(enemy.cell, cell) <= 100)
@@ -875,6 +875,31 @@ fn only_deny_captured_economic_and_support_sites() {
 // defenders block an engineer, and a gun can fire without advancing.
 fn deny_after_capture_check(failed: bool, defended: bool, engineer: bool) -> bool {
     !engineer && (failed || defended)
+}
+
+/// An earlier attack can continue between salvos even without a new order.
+/// Check after engineers have picked their sites, including trips begun now.
+pub(super) fn protect_recapture(
+    sim: &Simulation, view: &View, state: &mut ArmyState, orders: &mut Orders<'_>,
+) {
+    let protected: BTreeSet<_> = view.seen.iter()
+        .filter(|site| site.kind.building() && deniable(sim.interner().resolve(site.type_id)))
+        .filter(|site| state.hut_trips.values().any(|trip| trip.hut == site.id)
+            || view.own.iter().any(|u| u.kind == Kind::Engineer
+                && distance_sq(u.cell, site.cell) <= 12 * 12))
+        .map(|site| site.id)
+        .collect();
+    if protected.is_empty() {
+        return;
+    }
+    for unit in view.army() {
+        if !unit.docked && state.orders.get(&unit.id)
+            .is_some_and(|order| order.kind == ATTACK && protected.contains(&order.target))
+        {
+            orders.push([Command::Stop { entity_id: unit.id }]);
+            state.orders.remove(&unit.id);
+        }
+    }
 }
 
 pub(super) fn deny_enemy_tech(
