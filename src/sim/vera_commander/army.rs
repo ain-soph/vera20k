@@ -1909,28 +1909,21 @@ pub(crate) fn think_keeping(
                     && (object.kind == Kind::Defense
                         || (profile.occupy_fire && !object.cargo.is_empty()))
                 {
+                    let (reach, ground) = object.cargo.iter().filter_map(|&id| {
+                        profiles.part(Part::Rider(object.type_id, id)).or_else(|| profiles.get(id))
+                    }).fold((profile.range, profile.ground_range), |(any, ground), rider| {
+                        (any.max(rider.range), ground.max(rider.ground_range))
+                    });
                     let reach_sq = if tuning.group_forces {
-                        let cargo_range = object
-                            .cargo
-                            .iter()
-                            .filter_map(|&id| {
-                                profiles
-                                    .part(Part::Rider(object.type_id, id))
-                                    .or_else(|| profiles.get(id))
-                            })
-                            .map(|p| p.range)
-                            .max()
-                            .unwrap_or(0);
-                        let reach = profile.range.max(cargo_range).saturating_add(1);
-                        reach.saturating_mul(reach)
+                        reach.saturating_add(1).saturating_pow(2)
                     } else {
                         100
                     };
                     let outranged = tuning.next_gen && alarm.enemies.iter().any(|enemy| {
                         enemy.kind == Kind::Vehicle && profiles.get(enemy.type_id).is_some_and(|p| {
                             p.ground_range >= crate::sim::ai_tower_caps::SIEGE_RANGE
-                                && p.ground_range > profile.ground_range
-                                && distance_sq(object.cell, enemy.cell) > profile.ground_range.saturating_pow(2)
+                                && p.ground_range > ground
+                                && distance_sq(object.cell, enemy.cell) > ground.saturating_pow(2)
                         })
                     });
                     if !outranged && distance_sq(object.cell, cell) <= reach_sq {

@@ -505,7 +505,7 @@ impl Towers {
         let room = match tower(rules, ty) {
             None => return true,
             Some(Tower::Powered) => self.powered < self.powered_cap()
-                && ground_reach(rules, ty).unwrap_or(0) >= self.incoming_range,
+                && ground_reach(rules, ty).is_none_or(|range| range >= self.incoming_range),
             Some(Tower::AntiAir { ground }) => {
                 self.anti_air_room() || (ground && self.other < self.other_cap())
             }

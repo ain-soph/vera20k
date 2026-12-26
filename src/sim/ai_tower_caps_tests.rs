@@ -617,6 +617,9 @@ fn powered_tower_must_reach_incoming_siege_but_aa_is_still_available() {
     assert_eq!(cap.incoming_range, 12);
     assert!(!cap.allows(&b.rules, b.ty("PRISM")));
     assert!(cap.allows(&b.rules, b.ty("FLAK")));
+    let costly = base_with_rules(&rules.replace("Cost=1000", "Cost=1500"));
+    assert!(matches!(tower(&costly.rules, costly.ty("FLAK")), Some(Tower::Powered)));
+    assert!(cap.allows(&costly.rules, costly.ty("FLAK")));
     // A later survey that no longer sees the column releases the cap.
     b.sim.vera_commander_mut(b.owner).unwrap().memory.objects.clear();
     assert!(b.towers(2).allows(&b.rules, b.ty("PRISM")));
