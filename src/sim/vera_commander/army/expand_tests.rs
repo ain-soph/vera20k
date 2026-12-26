@@ -645,7 +645,7 @@ fn early_expansion_waits_for_its_economy_core_an_army_and_quiet() {
 
 #[test]
 fn ferry_loading_checks_exact_size_and_passenger_filters() {
-    use super::island_ore;
+    use crate::sim::vera_commander::army::island_ore;
     for (extra, expected) in [
         ("SizeLimit=2.25\nPassengers=6", false),
         ("SizeLimit=3\nPassengers=1\nPassengers.BySize=no", true),
