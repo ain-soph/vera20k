@@ -311,6 +311,9 @@ impl std::hash::Hash for Strategy {
 /// The army's state between thinks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ArmyState {
+    /// First think holding a ready curtain, sphere, missile or storm for a partner.
+    #[serde(default)]
+    pub pair_wait: [Option<u32>; 4],
     pub mode: Mode,
     pub mode_frame: u32,
     /// The enemy building the attack aims at.

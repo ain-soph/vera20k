@@ -5,6 +5,36 @@ use crate::sim::commander_bridge::strike_partners;
 type Cell = (u16, u16);
 type OptionScore = (i64, Cell);
 
+const DROP_WAIT: u32 = 900;
+const SALVO_WAIT: u32 = 450;
+
+// A partner losing power, changing targets or losing a launcher must not
+// turn a short reservation into an indefinite hold.
+fn reserve(start: &mut Option<u32>, now: u32, limit: u32, useful: bool) -> bool {
+    useful && now.saturating_sub(*start.get_or_insert(now)) < limit
+}
+
+fn urgent(view: &View) -> bool {
+    view.contacts()
+        .any(|e| e.kind.fights() && distance_sq(e.cell, view.base_center) <= 16 * 16)
+}
+
+pub(super) fn await_curtain(
+    sim: &Simulation,
+    rules: &RuleSet,
+    view: &View,
+    state: &mut ArmyState,
+) -> bool {
+    let allies = strike_partners(sim, rules, view.owner);
+    let (ready, soon, _) = partner_timing(sim, rules, &allies, SuperWeaponKind::IronCurtain);
+    reserve(
+        &mut state.pair_wait[1],
+        view.frame,
+        DROP_WAIT,
+        !ready && soon && !urgent(view),
+    )
+}
+
 fn partner_timing(
     sim: &Simulation,
     rules: &RuleSet,
@@ -31,7 +61,15 @@ fn partner_timing(
                 continue;
             }
             ready |= sw.is_ready();
-            soon |= !sw.is_ready() && (1..=120).contains(&sw.charge_remaining(frame));
+            let window = if matches!(
+                kind,
+                SuperWeaponKind::ChronoSphere | SuperWeaponKind::IronCurtain
+            ) {
+                DROP_WAIT
+            } else {
+                SALVO_WAIT
+            };
+            soon |= !sw.is_ready() && (1..=window as i32).contains(&sw.charge_remaining(frame));
             fired |= !sw.is_ready()
                 && sw.charge_start_tick() > 0
                 && (0..=150).contains(&frame.saturating_sub(sw.charge_start_tick()));
@@ -61,12 +99,17 @@ pub(super) fn bombard(
     sim: &Simulation,
     rules: &RuleSet,
     view: &View,
-    state: &ArmyState,
+    state: &mut ArmyState,
     orders: &mut Orders<'_>,
 ) {
     use SuperWeaponKind::{LightningStorm, MultiMissile};
     let ready = [MultiMissile, LightningStorm]
         .map(|kind| find_ready_super(sim, rules, view.owner, kind).map(|(id, _)| id));
+    for (i, weapon) in ready.iter().enumerate() {
+        if weapon.is_none() {
+            state.pair_wait[i + 2] = None;
+        }
+    }
     if ready == [None, None] {
         return;
     }
@@ -140,6 +183,19 @@ pub(super) fn bombard(
             )
         })
         .collect();
+    let best = select(candidates.clone(), false);
+    // Prefer a double hit on an intact, valuable structure. For soft
+    // clusters keep the option of covering two comparable districts.
+    let hard = best.is_some_and(|c| {
+        view.contacts().any(|e| {
+            e.kind.building()
+                && !e.invulnerable
+                && distance_sq(c, e.cell) <= 4
+                && e.hp >= 800
+                && sites.iter().any(|&(s, w)| s == e.cell && w >= 2000)
+        })
+    });
+    let valuable = hard || candidates.iter().any(|&(score, _)| score >= 5000);
     for (i, id) in ready.into_iter().enumerate() {
         let Some(id) = id else { continue };
         let (charged, soon, fired) = partner_timing(
@@ -148,7 +204,18 @@ pub(super) fn bombard(
             &partners,
             if i == 0 { LightningStorm } else { MultiMissile },
         );
-        if soon && !charged && !fired && front.is_none() {
+        let same = if i == 0 { MultiMissile } else { LightningStorm };
+        let (same_ready, same_soon, same_fired) = partner_timing(sim, rules, &partners, same);
+        let wait = valuable
+            && (soon || same_soon)
+            && !charged
+            && !same_ready
+            && !fired
+            && !same_fired
+            && ready[1 - i].is_none()
+            && front.is_none()
+            && !urgent(view);
+        if reserve(&mut state.pair_wait[i + 2], view.frame, SALVO_WAIT, wait) {
             continue;
         }
         // Nuclear missiles take the first aim point. Among simultaneous
@@ -172,7 +239,7 @@ pub(super) fn bombard(
             .count();
         if let Some(cell) = select(
             candidates.clone(),
-            split_target(earlier, i == 1 && (charged || fired || ready[0].is_some())),
+            !hard && split_target(earlier, i == 1 && (charged || fired || ready[0].is_some())),
         ) {
             orders.launch_super_weapon(id, cell);
         }
@@ -184,11 +251,12 @@ pub(super) fn shield_arrivals(
     rules: &RuleSet,
     view: &View,
     profiles: &Profiles,
+    state: &mut ArmyState,
     orders: &mut Orders<'_>,
     curtain: InternedId,
 ) -> bool {
     let partners = strike_partners(sim, rules, view.owner);
-    let (_, soon, _) = partner_timing(sim, rules, &partners, SuperWeaponKind::ChronoSphere);
+    let (charged, soon, _) = partner_timing(sim, rules, &partners, SuperWeaponKind::ChronoSphere);
     let Some((_, landing)) = partners
         .iter()
         .filter_map(|id| {
@@ -202,7 +270,12 @@ pub(super) fn shield_arrivals(
         .filter(|&(f, _)| view.frame.saturating_sub(f) <= 180)
         .max()
     else {
-        return soon;
+        return reserve(
+            &mut state.pair_wait[0],
+            view.frame,
+            DROP_WAIT + 180,
+            (soon || charged) && !urgent(view) && state.mode != Mode::Retreat,
+        );
     };
     let armor: Vec<_> = view
         .allies
@@ -243,8 +316,9 @@ pub(super) fn shield_arrivals(
     }
     if let Some(c) = select(choices, false) {
         orders.launch_super_weapon(curtain, c);
+        return true;
     }
-    true
+    !urgent(view)
 }
 
 #[cfg(all(test, tests_sim_commander))]
@@ -268,4 +342,17 @@ fn allied_strikes_split_only_for_a_comparable_separate_cluster() {
         select(vec![(100, (30, 30)), (69, (60, 30))], true),
         Some((30, 30))
     );
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn reservations_expire_and_allow_urgent_launches() {
+    let mut start = None;
+    assert!(!reserve(&mut start, 10, DROP_WAIT, false));
+    assert_eq!(start, None);
+    assert!(reserve(&mut start, 20, DROP_WAIT, true));
+    assert!(!reserve(&mut start, 21, DROP_WAIT, false));
+    assert!(reserve(&mut start, 919, DROP_WAIT, true));
+    assert!(!reserve(&mut start, 920, DROP_WAIT, true));
+    assert!(!reserve(&mut start, 1500, DROP_WAIT, true));
 }

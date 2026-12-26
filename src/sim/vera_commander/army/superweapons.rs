@@ -174,10 +174,11 @@ fn try_iron_curtain(
     let Some((sw_type_id, _)) =
         find_ready_super(sim, rules, view.owner, SuperWeaponKind::IronCurtain)
     else {
+        state.pair_wait[0] = None;
         return;
     };
 
-    if allied::shield_arrivals(sim,rules,view,profiles,orders,sw_type_id) {
+    if allied::shield_arrivals(sim,rules,view,profiles,state,orders,sw_type_id) {
         return;
     }
     // Priority 1: Shield an advancing armored spearhead closing on enemy fire.
@@ -320,6 +321,7 @@ fn try_chronosphere(
     let Some((sphere_id, sphere_sw)) =
         find_ready_super(sim, rules, view.owner, SuperWeaponKind::ChronoSphere)
     else {
+        state.pair_wait[1] = None;
         if tuning.next_gen && !enemy_buildings.is_empty()
             && sphere_eta(sim,rules,view.owner).is_some_and(|eta| eta<=450)
             && state.mode != Mode::Retreat
@@ -401,6 +403,12 @@ fn try_chronosphere(
         return Vec::new();
     };
 
+    if squad_ids.len() >= 3 && allied::await_curtain(sim, rules, view, state) {
+        for &id in &squad_ids {
+            orders.hold(id);
+        }
+        return squad_ids;
+    }
     orders.launch_super_weapon(sphere_id, src);
     orders.launch_super_weapon(warp_id, landing);
     state.wave.retain(|id| !squad_ids.contains(id));
