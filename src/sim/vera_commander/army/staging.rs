@@ -166,3 +166,115 @@ fn assault_ranks_screen_support_and_use_distinct_slots() {
         .collect();
     assert_eq!(diagonal.len(), 72);
 }
+
+// Keep moving and firing, but stagger the approach to splash AA.
+pub(super) fn spread(
+    sim: &Simulation,
+    view: &View,
+    profiles: &Profiles,
+    state: &mut ArmyState,
+    orders: &mut Orders<'_>,
+    marching: &mut Vec<&Own>,
+    leash: i32,
+    to: (u16, u16),
+) {
+    let Some(from) = marching.iter().find(|u|u.airborne).map(|u|u.cell) else {return;};
+    if from == to || marching.iter().filter(|u| u.airborne).take(3).count() < 3 {
+        return;
+    }
+    let radius = view
+        .contacts()
+        .filter_map(|e| {
+            let p = profiles.get(e.type_id)?;
+            (p.air_splash > 0
+                && p.hits_air()
+                && in_range(e.cell, from, to, p.air_range.clamp(1, 64) + 8))
+            .then_some(p.air_splash)
+        })
+        .max()
+        .unwrap_or(0);
+    if radius == 0 {
+        return;
+    }
+    let spacing = (radius * 2 + 1).min(3);
+    let mut index = 0;
+    let mut used = BTreeSet::new();
+    marching.retain(|&u| {
+        if !u.airborne || orders.held(u.id) || u.docked {
+            return true;
+        }
+        let (x, y) = air_slot(to, index, spacing);
+        index += 1;
+        if distance_sq((x, y), to) > leash.saturating_mul(leash)
+            || x >= view.map_size.0 || y >= view.map_size.1
+            || sim.playfield_bounds().is_some_and(|b| !b.contains_geometry_packed(i32::from(x), i32::from(y)))
+            || !used.insert((x, y))
+        {
+            return true;
+        }
+        if view.contacts().any(|e| {
+            profiles.get(e.type_id).is_some_and(|gun| {
+                let range = gun.air_range.clamp(0, 64);
+                range > 0
+                    && !in_range(e.cell, u.cell, to, range)
+                    && in_range(e.cell, u.cell, (x, y), range)
+            })
+        }) {
+            return true;
+        }
+        orders.attack_move(state, &[u], (x, y));
+        false
+    });
+}
+
+// Compare the whole segment without rounding the nearest point to a cell.
+fn in_range(gun: (u16, u16), from: (u16, u16), to: (u16, u16), radius: i32) -> bool {
+    let delta = |a: u16, b: u16| i64::from(a) - i64::from(b);
+    let (x, y) = (delta(gun.0, from.0), delta(gun.1, from.1));
+    let (dx, dy) = (delta(to.0, from.0), delta(to.1, from.1));
+    let length_sq = dx * dx + dy * dy;
+    let dot = x * dx + y * dy;
+    let radius_sq = i64::from(radius).pow(2);
+    if dot <= 0 {
+        return x * x + y * y <= radius_sq;
+    }
+    if dot >= length_sq {
+        return (x - dx).pow(2) + (y - dy).pow(2) <= radius_sq;
+    }
+    i128::from(x * dy - y * dx).pow(2) <= i128::from(radius_sq) * i128::from(length_sq)
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn the_second_slot_would_enter_flak_range_near_the_end_of_the_run() {
+    let gun = (30, 49);
+    let from = (40, 40);
+    let to = (40, 51);
+    assert!(!in_range(gun, from, to, 8));
+    assert!(in_range(gun, from, air_slot(to, 1, 3), 8));
+    assert!(in_range((40, 40), from, from, 1));
+    assert!(in_range((32, 44), from, to, 8));
+    assert!(!in_range((40, 60), from, to, 8));
+}
+
+fn air_slot(to: (u16, u16), index: usize, spacing: i32) -> (u16, u16) {
+    // Keep the entire formation inside the normal nine-cell arrival radius,
+    // including on diagonal advances.
+    let offset = [0,-1,1,-2,2];
+    let coord = |v: u16,i:usize| (i32::from(v) + spacing * offset[i%5]).clamp(0,u16::MAX as i32) as u16;
+    (coord(to.0,index),coord(to.1,index/5))
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn flak_approach_separates_adjacent_air_units() {
+    for destination in [(40, 20), (40, 40)] {
+        let slots: Vec<_> = (0..25)
+            .map(|i| air_slot(destination, i, 3))
+            .collect();
+        for (i, &p) in slots.iter().enumerate() {
+            assert!(distance_sq(destination,p) <= 9*9);
+            assert!(slots[..i].iter().all(|&q| distance_sq(p, q) >= 9));
+        }
+    }
+}
