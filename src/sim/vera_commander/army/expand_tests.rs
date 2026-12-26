@@ -655,7 +655,11 @@ fn ferry_loading_checks_exact_size_and_passenger_filters() {
             "[VehicleTypes]\n0=SMCV\n1=FERRY\n[SMCV]\nStrength=1000\nSize=2.4\n\
              [FERRY]\nStrength=300\nSpeed=7\nNaval=yes\nMovementZone=Amphibious\nSpeedType=Hover\n{extra}\n"
         ));
-        let rules = RuleSet::from_ini(&ini).unwrap();
+        let _ares = crate::rules::ares_switch::read_ares_way(true);
+        let rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &ini, &crate::rules::ini_parser::IniFile::empty(),
+        ).unwrap();
+        assert!(rules.ares_form());
         let mut interner = crate::sim::intern::StringInterner::new();
         let id = interner.intern("FERRY");
         interner.intern("SMCV");
