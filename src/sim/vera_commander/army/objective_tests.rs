@@ -25,8 +25,8 @@ impl Field {
              [TANK]\nStrength=300\nCost=900\nSpeed=7\nPrimary=Gun\n\
              [SCOUT]\nStrength=300\nCost=100\nSpeed=9\nPrimary=Flak\n\
              [MINER]\nStrength=700\nCost=1400\nSpeed=5\nHarvester=yes\nResourceGatherer=yes\n\
-             [InfantryTypes]\n0=RIFLE\n[RIFLE]\nStrength=100\nCost=200\nSpeed=5\nPrimary=Gun\n\
-             [BuildingTypes]\n0=REF\n1=FACTORY\n2=PLANT\n3=TOWER\n4=SHED\n\
+             [InfantryTypes]\n0=RIFLE\n[RIFLE]\nOccupier=yes\nOccupyWeapon=Gun\nStrength=100\nCost=200\nSpeed=5\nPrimary=Gun\n\
+             [BuildingTypes]\n0=REF\n1=FACTORY\n2=PLANT\n3=TOWER\n4=SHED\n5=POST\n[POST]\nStrength=500\nCanBeOccupied=yes\nCanOccupyFire=yes\nMaxNumberOccupants=4\n\
              [REF]\nRefinery=yes\nCost=2000\nStrength=1000\n\
              [FACTORY]\nFactory=UnitType\nCost=2000\nStrength=1000\n\
              [PLANT]\nStrength=600\nCost=600\nPower=100\n\
@@ -221,6 +221,11 @@ fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
     assert_eq!(attack.step, (28,20));
     assert!(!attack.orders.is_empty());
     assert!(attack.orders.values().all(|o| o.kind == MOVE && decode_cell_key(o.target).0 == 20));
+    view.seen.push(f.enemy(51, "POST", (23,20), 500));
+    assert!(run(&view, &mut state), "empty garrison");
+    view.seen[1].cargo.push(f.key("RIFLE"));
+    assert!(!run(&view, &mut state), "occupied garrison");
+    view.seen.pop();
     view.seen[0].cell = (24,20);
     assert!(!run(&view,&mut state));
 
