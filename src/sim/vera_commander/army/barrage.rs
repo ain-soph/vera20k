@@ -258,6 +258,7 @@ pub(super) fn coordinate(
                 true
             }
         });
+        plan.sites.retain(|id, _| positions.iter().any(|(u, _)| u.id == *id));
         plan.fired = Some(frame);
     }
     for (u, pos) in positions {
