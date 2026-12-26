@@ -294,7 +294,8 @@ fn escorts_stay_with_the_launcher_and_engage_a_rusher() {
     let mut state = ArmyState::default();
     for rush in [false,true] {
         if rush {
-            view.seen.push(f.enemy(56, "TANK", (14,10), 300));
+            view.enemies.push(f.key("Russians"));
+            view.add_grouped_contact(f.enemy(56, "TANK", (14,10), 300));
             view.own[2].type_id = f.key("SCOUT");
             view.own[3].type_id = f.key("SCOUT");
         }
@@ -317,6 +318,15 @@ fn escorts_stay_with_the_launcher_and_engage_a_rusher() {
     let mut orders = Orders::new(view.owner, 2, 1030);
     escorts::cover(&f.sim,&view,&f.profiles,&mut state,&mut orders,&group,&[1]);
     assert_eq!((2..11).filter(|&id| orders.held(id)).count(),6);
+    // Distant contacts must not change which local attacker gets an escort.
+    for id in 100..2100 {
+        view.seen.push(f.enemy(id, "TANK", (55, 55), 300));
+    }
+    let group: Vec<_> = view.army().collect();
+    let mut orders = Orders::new(view.owner, 3, 1060);
+    escorts::cover(&f.sim, &view, &f.profiles, &mut state, &mut orders, &group, &[1]);
+    assert_eq!(state.orders[&2].target, 56);
+    assert_eq!((2..11).filter(|&id| orders.held(id)).count(), 6);
 }
 
 #[test]

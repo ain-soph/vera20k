@@ -13,75 +13,75 @@ pub(super) fn cover(
 ) {
     // Share a single reserve across the battery. Keep a third of the
     // mobile line free to advance even if several launchers are threatened.
-    let line = group
-        .iter()
-        .filter(|u| {
-            u.kind == Kind::Vehicle
-                && !firing.contains(&u.id)
-                && !orders.held(u.id)
-                && !u.docked
-                && !u.deployed
-                && !u.deploy_transitioning
-                && fighting_profile(profiles, u).is_some_and(|p| {
-                    p.speed > 0
-                        && p.ground_range < 8
-                        && p.repair_range == 0
-                        && (p.hits_ground() || p.hits_air())
-                })
-        })
-        .count();
+    let firing: BTreeSet<_> = firing.iter().copied().collect();
+    let mut candidates = BTreeMap::new();
+    let mut line = 0;
+    for &u in group {
+        if u.kind != Kind::Vehicle
+            || firing.contains(&u.id)
+            || orders.held(u.id)
+            || u.docked
+            || u.deployed
+            || u.deploy_transitioning
+        {
+            continue;
+        }
+        if let Some(p) = fighting_profile(profiles, u)
+            && p.speed > 0
+            && p.ground_range < 8
+            && p.repair_range == 0
+            && (p.hits_ground() || p.hits_air())
+        {
+            candidates
+                .entry(u.cell)
+                .or_insert_with(Vec::new)
+                .push((u, p));
+            line += 1usize;
+        }
+    }
     let mut reserve = line * 2 / 3;
-    for gun in group
+    if reserve == 0 {
+        return;
+    }
+    let contacts = super::super::view::ContactGrid::new(
+        view.contacts()
+            .filter(|e| e.kind.fights() && !e.invulnerable && e.hp > 0),
+    );
+    for &gun in group
         .iter()
-        .copied()
         .filter(|u| u.kind == Kind::Vehicle && firing.contains(&u.id))
     {
-        let guards: Vec<_> = group
-            .iter()
-            .copied()
-            .filter_map(|u| {
-                if u.kind != Kind::Vehicle
-                    || orders.held(u.id)
-                    || u.docked
-                    || u.deployed
-                    || u.deploy_transitioning
-                    || distance_sq(u.cell, gun.cell) > 8 * 8
-                {
-                    return None;
-                }
-                let p = fighting_profile(profiles, u)?;
-                (p.speed > 0
-                    && p.ground_range < 8
-                    && p.repair_range == 0
-                    && (p.hits_ground() || p.hits_air()))
-                .then_some((u, p))
-            })
-            .collect();
+        if reserve == 0 {
+            break;
+        }
         let Some(launcher) = profiles.get(gun.type_id) else {
             continue;
         };
+        let (x, y) = gun.cell;
+        let lo = (x.saturating_sub(8), y.saturating_sub(8));
+        let hi = (x.saturating_add(8), y.saturating_add(8));
+        let guards = candidates
+            .range(lo..=hi)
+            .filter(|(cell, _)| distance_sq(**cell, gun.cell) <= 8 * 8)
+            .flat_map(|(_, units)| units.iter().copied())
+            .filter(|(u, _)| !orders.held(u.id));
+        // Resolve the attackers once per launcher, nearest first. A guard
+        // only needs the first threat its weapon can actually reach.
+        let mut threats: Vec<_> = contacts
+            .within(gun.cell, 8)
+            .filter_map(|e| {
+                let their = profiles.get(e.type_id)?;
+                (their.rate_vs(launcher) > 0).then_some((e, their))
+            })
+            .collect();
+        threats.sort_unstable_by_key(|(e, _)| (distance_sq(e.cell, gun.cell), e.id));
         let mut ready: Vec<_> = guards
-            .into_iter()
             .map(|(u, p)| {
-                let threat = view
-                    .seen
-                    .iter()
-                    .filter(|e| {
-                        e.kind.fights()
-                            && distance_sq(e.cell, gun.cell) <= 8 * 8
-                            && profiles.get(e.type_id).is_some_and(|their| {
-                                their.rate_vs(launcher) > 0
-                                    && objective::damage_in_reach(
-                                        sim,
-                                        u,
-                                        p,
-                                        e,
-                                        their,
-                                        distance_sq(e.cell, u.cell),
-                                    ) > 0
-                            })
-                    })
-                    .min_by_key(|e| (distance_sq(e.cell, gun.cell), e.id));
+                let threat = threats.iter().find_map(|&(e, their)| {
+                    (objective::damage_in_reach(sim, u, p, e, their, distance_sq(e.cell, u.cell))
+                        > 0)
+                    .then_some(e)
+                });
                 (u, p, threat)
             })
             .collect();
@@ -93,16 +93,7 @@ pub(super) fn cover(
                 u.id,
             )
         });
-        let incoming = view
-            .contacts()
-            .filter(|e| {
-                e.kind.fights()
-                    && distance_sq(e.cell, gun.cell) <= 8 * 8
-                    && profiles
-                        .get(e.type_id)
-                        .is_some_and(|p| p.rate_vs(launcher) > 0)
-            })
-            .count();
+        let incoming = threats.len();
         let count = reserve.min(ready.len()).min((1 + incoming).max(2));
         reserve -= count;
         for (u, _, threat) in ready.into_iter().take(count) {
