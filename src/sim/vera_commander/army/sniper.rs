@@ -13,6 +13,7 @@ pub(super) fn kite(
         return;
     };
     let mut targeted = BTreeSet::new();
+    let mut contacts = None;
     for u in view
         .army()
         .filter(|u| u.kind == Kind::Vehicle && u.cargo.first() == Some(&sniper) && !u.docked)
@@ -27,26 +28,31 @@ pub(super) fn kite(
         if range < 8 {
             continue;
         }
+        let (index, reach) = contacts.get_or_insert_with(|| {
+            let mut longest = 0;
+            let index = super::super::view::ContactGrid::new(view.contacts().inspect(|e| {
+                if let Some(p) = profiles.get(e.type_id) {
+                    longest = longest.max(p.ground_range);
+                }
+            }));
+            (index, longest.saturating_add(3))
+        });
         let danger = |cell| {
-            view.seen
-                .iter()
+            index.within(cell, *reach)
                 .filter_map(|e| {
                     let their = profiles.get(e.type_id)?;
                     if their.ground_range <= 0 || their.rate_vs(gun) <= 0 {
                         return None;
                     }
-                    Some((their.ground_range + 3 - isqrt(distance_sq(e.cell, cell))).max(0))
+                    Some((i64::from(their.ground_range) + 3 - i64::from(isqrt(distance_sq(e.cell, cell)))).max(0))
                 })
-                .sum::<i32>()
+                .sum::<i64>()
         };
         let risk = danger(u.cell);
-        let target = view
-            .seen
-            .iter()
+        let target = index.within(u.cell, range + 5)
             .filter(|e| {
                 e.kind == Kind::Infantry
                     && !e.invulnerable
-                    && distance_sq(e.cell, u.cell) <= (range + 5).pow(2)
                     && profiles
                         .get(e.type_id)
                         .is_some_and(|t| !t.flies && gun.rate_vs(t) > 0)
@@ -133,7 +139,8 @@ fn loaded_sniper_backs_off_then_resumes_fire() {
         ..engineer_at(1, (25, 25))
     };
     let mut view = huts_view(0, vec![unit], vec![]);
-    view.seen.push(Seen {
+    view.enemies.push(id("Americans"));
+    view.add_grouped_contact(Seen {
         id: 2,
         owner: id("Americans"),
         type_id: id("E1"),
@@ -144,6 +151,9 @@ fn loaded_sniper_backs_off_then_resumes_fire() {
         cargo: vec![],
         invulnerable: false,
     });
+    let index = super::super::view::ContactGrid::new(view.contacts());
+    assert_eq!(index.within((23, 25), 6).count(), 1);
+    assert_eq!(index.within((23, 25), 5).count(), 0);
     let mut state = ArmyState::default();
     let mut orders = Orders::new(view.owner, 1, 0);
     kite(&sim, &view, &profiles, &mut state, &mut orders);
