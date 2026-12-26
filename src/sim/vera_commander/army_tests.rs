@@ -771,6 +771,33 @@ fn multi_tactics_two_prong_splits_fast_flank_wing_to_secondary_target() {
         !state.hunt_fails.is_empty(),
         "ended flank wing must record cooldown entry in hunt_fails"
     );
+    // The same arena with two widely separated economic targets.
+    let mut mass=tanks.clone();
+    for id in 13..=48 {
+        let mut t=mass[0].clone();
+        t.id=id;
+        mass.push(t);
+    }
+    let mut third=memory.objects[&901].clone();
+    third.cell=(15,50);
+    memory.objects.insert(902,third);
+    let mut sites=buildings.clone();
+    sites.push((902,(15,50),refn));
+    let mut large=ArmyState{mode:Mode::Advance,target:Some(900),target_cell:(50,10),
+        wave:(1..=48).collect(),..Default::default()};
+    let mut adaptive=tuning.clone();
+    adaptive.next_gen=true;
+    let v=huts_view(1200,mass.clone(),Vec::new());
+    let mut orders=Orders::new(v.owner,1200,1200);
+    let taken=tactics::manage_flank_wing(&sim,&rules,&v,&memory,&profiles,&adaptive,None,
+        &mut large,&mut orders,&mass.iter().collect::<Vec<_>>(),&sites,&mut log);
+    let a=large.hunt.unwrap();
+    let b=large.far_flank.unwrap();
+    assert_ne!(a.target,b.target);
+    assert!(a.units.len()>6 && b.units.len()>6);
+    assert!(a.units.iter().all(|id|!b.units.contains(id)));
+    assert!(taken.len()<24);
+
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Multi-tactic army coordination for Brutal VERA AI (`MultiTactics=yes`).
 //!
 //! Coordinates:
-//! - Two-prong flanking wings synchronized with large main advances (3-6 fast
+//! - Flanking wings synchronized with large main advances (fast
 //!   units hitting an outer secondary target >= 18 cells from the main front).
 //! - Siege Chopper (`IsSimpleDeployer=`, `DeployFire=`) standoff deployment
 //!   over passable land and undeployment when advancing/retreating.
@@ -20,7 +20,7 @@ const FLANK_MAIN_MIN_UNITS: usize = 8;
 const FLANK_MAIN_MIN_VALUE: i64 = 10_000;
 /// Fast flank wing bounds: cohesive squad (never 1-by-1 trickling).
 const FLANK_WING_MIN_UNITS: usize = 3;
-const FLANK_WING_MAX_UNITS: usize = 6;
+
 /// Minimum separation between the primary and secondary front, in cells.
 const FLANK_MIN_SEPARATION: i32 = 18;
 /// Maximum duration of a flank wing before survivors rejoin the main force.
@@ -104,9 +104,49 @@ pub(super) fn manage_flank_wing(
 ) -> Vec<u64> {
     let frame = view.frame;
     if !tuning.multi_tactics || tuning.turtle || state.mode == Mode::Gather {
+        state.far_flank = None;
         return Vec::new();
     }
 
+
+    if state.mode==Mode::Advance && state.far_flank.as_ref().is_some_and(|h| h.frame<state.mode_frame) {
+        state.far_flank=None;
+    }
+    let mut ids=direct_wing(sim,rules,view,memory,profiles,tuning,dangers,state,orders,main,enemy_buildings,log);
+    let first=state.hunt.as_ref().map(|h|h.cell);
+    // A new detachment can only leave alongside the first split. Each
+    // keeps its own lifetime and can retreat even if the other disbands.
+    let launch=tuning.next_gen && state.hunt.as_ref().is_some_and(|h|h.frame==frame)
+        && state.wave.len()>=24 && first.is_some();
+    if state.far_flank.is_some() || launch {
+        let rest:Vec<_>=main.iter().copied().filter(|u|!ids.contains(&u.id)).collect();
+        let sites:Vec<_>=enemy_buildings.iter().copied().filter(|&(_,c,_)|first.is_none_or(|a|distance_sq(a,c)>=FLANK_MIN_SEPARATION.pow(2))).collect();
+        std::mem::swap(&mut state.hunt,&mut state.far_flank);
+        ids.extend(direct_wing(sim,rules,view,memory,profiles,tuning,dangers,state,orders,&rest,&sites,log));
+        std::mem::swap(&mut state.hunt,&mut state.far_flank);
+    }
+    ids
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "commander tactical pass inputs, kept explicit"
+)]
+fn direct_wing(
+    sim: &Simulation,
+    rules: &RuleSet,
+    view: &View,
+    memory: &Memory,
+    profiles: &Profiles,
+    tuning: &BrainTuning,
+    dangers: Option<&Dangers>,
+    state: &mut ArmyState,
+    orders: &mut Orders<'_>,
+    main: &[&Own],
+    enemy_buildings: &[(u64, (u16, u16), InternedId)],
+    log: &mut Vec<String>,
+) -> Vec<u64> {
+    let frame=view.frame;
     if let Some(mut wing) = state.hunt.take() {
         let members: Vec<&Own> = main
             .iter()
@@ -318,6 +358,7 @@ pub(super) fn manage_flank_wing(
         )
     });
 
+    let limit=if tuning.next_gen {wave_units.len().div_ceil(4).max(5)} else {5};
     let max_budget = (wave_value * 28 / 100)
         .min(wave_value - i64::from(tuning.min_attack_value))
         .max(0);
@@ -366,7 +407,7 @@ pub(super) fn manage_flank_wing(
         let mut chosen: Vec<&Own> = Vec::new();
         let mut chosen_value: i64 = 0;
         for &unit in &fast {
-            if chosen.len() >= FLANK_WING_MAX_UNITS {
+            if !tuning.next_gen && chosen.len() >= 6 {
                 break;
             }
             if !unit_reaches(sim, profiles, unit, cell, 5) {
@@ -387,8 +428,8 @@ pub(super) fn manage_flank_wing(
             chosen_value += unit_val;
             chosen.push(unit);
             if chosen.len() >= FLANK_WING_MIN_UNITS && chosen_value >= min_budget {
-                // Keep up to 5 units if well within budget.
-                if chosen.len() >= 5 {
+                // Scale the detachment with the wave while retaining the value cap.
+                if chosen.len() >= limit {
                     break;
                 }
             }
