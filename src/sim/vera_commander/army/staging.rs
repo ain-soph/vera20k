@@ -86,8 +86,7 @@ pub(super) fn regroup(
         let rank = rank(p.repairs, p.ground_range, p.hits_air());
         let (depth, offset) = slot(rank, ranks[rank]);
         ranks[rank] += 1;
-        let row = toward(center, state.step, -depth);
-        let line = sideways(row, center, state.step, offset);
+        let line = place(center, state.step, depth, offset);
         let goal = match reach_of(sim, profiles, u) {
             Some(reach) => reach_cell(sim, reach, line, 2),
             None if u.airborne => Some(line),
@@ -111,6 +110,19 @@ pub(super) fn regroup(
         assigned += 1;
     }
     assigned > 0
+}
+
+// Integer basis vectors keep adjacent diagonal slots distinct.
+fn place(c: (u16, u16), to: (u16, u16), depth: i32, side: i32) -> (u16, u16) {
+    let x = i32::from(to.0) - i32::from(c.0);
+    let y = i32::from(to.1) - i32::from(c.1);
+    let dx = if 2 * x.abs() < y.abs() { 0 } else { x.signum() };
+    let dy = if 2 * y.abs() < x.abs() { 0 } else { y.signum() };
+    let coord = |v: i32| v.clamp(0, u16::MAX as i32) as u16;
+    (
+        coord(i32::from(c.0) - depth * dx - side * dy),
+        coord(i32::from(c.1) - depth * dy + side * dx),
+    )
 }
 
 fn rank(repair: bool, range: i32, aa: bool) -> usize {
@@ -145,4 +157,9 @@ fn assault_ranks_screen_support_and_use_distinct_slots() {
         .flat_map(|r| (0..18).map(move |i| slot(r, i)))
         .collect();
     assert_eq!(slots.len(), 72);
+    let diagonal: BTreeSet<_> = slots
+        .iter()
+        .map(|&(d, s)| place((20, 20), (28, 28), d, s))
+        .collect();
+    assert_eq!(diagonal.len(), 72);
 }

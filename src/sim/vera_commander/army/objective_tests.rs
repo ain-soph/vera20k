@@ -208,6 +208,12 @@ fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
     for order in state.orders.values() {
         assert!(distance_sq(decode_cell_key(order.target),(29,20)) > 5*5);
     }
+    let mut diagonal=ArmyState {step:(28,28),step_frame:970,..Default::default()};
+    view.seen[0].cell=(29,29);
+    assert!(run(&view,&mut diagonal));
+    let goals:BTreeSet<_>=diagonal.orders.values().filter(|o|o.kind==MOVE).map(|o|o.target).collect();
+    assert_eq!(goals.len(),12);
+    view.seen[0].cell=(29,20);
     view.frame += 180;
     assert!(!run(&view,&mut state));
     view.frame = 1000;
