@@ -1036,7 +1036,7 @@ pub(super) fn manage_spies(
         };
 
         // Step 3: Route around visible detectors (dogs / psychic sensors) en route.
-        if let Some(&dog) = detectors.iter().find(|&&dog| {
+        if !tuning.next_gen && let Some(&dog) = detectors.iter().find(|&&dog| {
             distance_sq(dog, spy.cell) <= DETECTOR_AVOID_CELLS * DETECTOR_AVOID_CELLS
                 || distance_to_way_sq(dog, spy.cell, target_cell)
                     <= DETECTOR_AVOID_CELLS * DETECTOR_AVOID_CELLS
@@ -1195,7 +1195,7 @@ pub(super) fn friendly_infantry_in_3x3(
 // Recheck the next leg each think. A disguised spy is still crushable.
 fn bypass_traffic(from:(u16,u16),goal:(u16,u16),cars:&[(u16,u16)],dogs:&[(u16,u16)],reachable:impl Fn((u16,u16))->bool)->Option<(u16,u16)>{
     let next=toward(from,goal,14);
-    if !cars.iter().any(|&c|distance_to_way_sq(c,from,next)<=9 && distance_sq(c,goal)<distance_sq(from,goal)+10){
+    if !dogs.iter().any(|&d|distance_to_way_sq(d,from,next)<=DETECTOR_AVOID_CELLS.pow(2)) && !cars.iter().any(|&c|distance_to_way_sq(c,from,next)<=9 && distance_sq(c,goal)<distance_sq(from,goal)+10){
         return None;
     }
     let mut best=None;
@@ -1203,7 +1203,7 @@ fn bypass_traffic(from:(u16,u16),goal:(u16,u16),cars:&[(u16,u16)],dogs:&[(u16,u1
         for offset in [-5,5,-8,8] {
             let cell=sideways(toward(from,goal,advance),from,goal,offset);
             if cars.iter().any(|&c|distance_sq(c,cell)<=9 || distance_to_way_sq(c,from,cell)<distance_sq(c,from).min(9))
-                || dogs.iter().any(|&d|distance_to_way_sq(d,from,cell)<=DETECTOR_AVOID_CELLS.pow(2))
+                || dogs.iter().any(|&d|distance_to_way_sq(d,from,cell)<distance_sq(d,from).min((DETECTOR_AVOID_CELLS+1).pow(2)) || distance_sq(d,cell)<=DETECTOR_AVOID_CELLS.pow(2))
                 || !reachable(cell){continue;}
             let key=(distance_sq(cell,goal),cell);
             if best.is_none_or(|prior|key<prior){best=Some(key);}
