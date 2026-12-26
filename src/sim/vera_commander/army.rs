@@ -45,6 +45,7 @@ mod bridges;
 mod claims;
 mod cooperation;
 mod formation;
+mod fronts;
 #[cfg(all(test, tests_sim_commander))]
 use formation::gather;
 use formation::{choose_target, gather_with_team, propose_front};
@@ -2400,6 +2401,8 @@ pub(crate) fn think_keeping(
     );
     tactics::manage_c4(sim, rules, view, profiles, tuning, state, orders, &main, log);
 
+    fronts::direct(sim,view,memory,profiles,tuning,state,orders,&mut main,
+        raided || threatened || team_brief.is_some());
     // The land army.
     let (main_walkers, main_fliers): (Vec<_>, Vec<_>) = main
         .iter()

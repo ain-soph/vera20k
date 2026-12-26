@@ -700,3 +700,32 @@ fn mixed_home_guard_and_short_local_relief() {
     );
     assert!(quiet.into_groups().is_empty());
 }
+
+#[test]
+fn two_fronts_stage_separately_before_either_attacks(){
+    let mut f=Field::new();
+    f.tuning.min_attack_value=4000;
+    f.tuning.guard=false;
+    let mut v=huts_view(1800,(1..=24).map(|id|f.tank(id)).collect(),vec![]);
+    v.base_center=(10,30);
+    v.seen=vec![f.enemy(100,"FACTORY",(50,20),1000),f.enemy(101,"REF",(50,45),1000)];
+    let memory=f.memory(&v.seen);
+    let mut state=ArmyState::default();
+    let run=|v:&View,s:&mut ArmyState|{
+        let mut orders=Orders::new(v.owner,u64::from(v.frame),v.frame);
+        fronts::direct(&f.sim,v,&memory,&f.profiles,&f.tuning,s,&mut orders,&mut v.army().collect(),false);
+    };
+    run(&v,&mut state);
+    assert_eq!(state.fronts.len(),2);
+    let plans=state.fronts.clone();
+    assert_ne!(plans[0].target,plans[1].target);
+    assert_ne!(plans[0].stage,plans[1].stage);
+    for (i,p) in plans.iter().enumerate(){
+        for u in &mut v.own {if p.units.contains(&u.id){u.cell=p.stage;}}
+        v.frame+=30;
+        run(&v,&mut state);
+        assert_eq!(state.fronts.len(),2);
+        assert!(state.fronts.iter().all(|a|a.launch.is_some()==(i==1)));
+    }
+    assert!(state.orders.values().all(|o|o.kind==ATTACK_MOVE));
+}
