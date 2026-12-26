@@ -1,5 +1,6 @@
 //! A surface ship without a free dock can meet a repair vehicle on shore.
 use super::*;
+pub(super) const APPROACH: u8 = 17;
 type Cell = (u16, u16);
 
 // Use cardinal neighbours. A diagonal already exceeds a one-cell weapon.
@@ -112,13 +113,26 @@ fn an_engineer_ifv_services_a_carrier_without_a_yard() {
         passengers: 1,
         ..engineer_at(81, (31, 24))
     };
-    let view = huts_view(90, vec![carrier, mechanic], vec![]);
+    let mut view = huts_view(90, vec![carrier, mechanic], vec![]);
     let mut state = ArmyState::default();
+    view.own[0].cell = (38, 24);
+    state.naval_target = Some(555);
+    let mut first = Orders::new(view.owner, 60, 60);
+    super::recovery::pull_back(&sim, rules, &view, &profiles, &mut state, &mut first);
+    assert_eq!(state.orders[&80].kind, APPROACH);
+    view.own[0].cell = (32, 24);
+    view.own[0].hp = 650;
+    view.own[0].mission = Some(MissionType::Move);
     let mut orders = Orders::new(view.owner, 90, 90);
     let held = super::recovery::pull_back(&sim, rules, &view, &profiles, &mut state, &mut orders);
     assert_eq!(held, BTreeSet::from([80, 81]));
     assert_eq!(
         (state.orders[&81].kind, state.orders[&81].target),
         (ATTACK, 80)
+    );
+    view.own[0].hp = 800;
+    let mut done = Orders::new(view.owner, 120, 120);
+    assert!(
+        super::recovery::pull_back(&sim, rules, &view, &profiles, &mut state, &mut done).is_empty()
     );
 }

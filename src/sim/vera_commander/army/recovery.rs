@@ -144,9 +144,13 @@ pub(super) fn pull_back(
                     .orders
                     .get(&u.id)
                     .is_some_and(|o| matches!(o.kind, ATTACK | ATTACK_MOVE | MOVE)));
+        let at_shore = naval && (state.orders.get(&u.id)
+            .is_some_and(|o| o.kind == super::shore::APPROACH)
+            || mechanics.iter().any(|(m, _)| state.orders.get(&m.id)
+                .is_some_and(|o| o.kind == ATTACK && o.target == u.id)));
         let quiet = incoming == 0
             && !engaged
-            && (!out_with_attack(state, u.id) || distance_sq(u.cell, view.base_center) <= 18 * 18);
+            && (at_shore || !out_with_attack(state, u.id) || distance_sq(u.cell, view.base_center) <= 18 * 18);
         if !needs_service(u.hp, p.hp, incoming, quiet) {
             continue;
         }
@@ -185,7 +189,7 @@ pub(super) fn pull_back(
             }).min_by_key(|(m, sea, _)| (distance_sq(u.cell, *sea), m.id));
             if let Some((m, sea, land)) = pair {
                 if u.cell != sea {
-                    orders.move_to_exact(state, u, sea);
+                    orders.shore_move(state, u, sea);
                 } else if matches!(u.mission, Some(MissionType::Move | MissionType::Attack)) {
                     orders.push([Command::Stop { entity_id: u.id }]);
                     state.orders.remove(&u.id);
