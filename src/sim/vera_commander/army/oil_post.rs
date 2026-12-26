@@ -51,7 +51,14 @@ pub(super) fn defend(
                 continue;
             }
             if soldier.mission != Some(MissionType::Attack) && !soldier.deployed {
-                orders.guard_area(state, soldier, derrick.cell);
+                if distance_sq(soldier.cell, derrick.cell) > 5 * 5 {
+                    let at = toward(derrick.cell, soldier.cell, 3);
+                    if let Some(post) = reach_cell(sim, reach, at, 2) {
+                        orders.move_to_exact(state, soldier, post);
+                    }
+                } else if soldier.mission != Some(MissionType::AreaGuard) {
+                    orders.guard_area(state, soldier, derrick.cell);
+                }
             }
             orders.hold(soldier.id);
         }
@@ -101,14 +108,13 @@ pub(in super::super) fn train(
         .holders_insertion_ordered()
         .filter(|(_, f)| f.owner() == view.owner && f.category() == ProductionCategory::Infantry)
         .find_map(|(_, f)| f.object().map(|o| o.type_id));
-    let mut have_post = false;
+
     for b in view
         .own
         .iter()
         .filter(online)
         .filter(|b| b.id != home.id && local(sim, view, profiles, b))
     {
-        have_post = true;
         let Some(reach) = infantry_reach_near(sim, b.cell) else {
             continue;
         };
@@ -168,12 +174,15 @@ pub(in super::super) fn train(
         }
         return;
     }
-    if have_post
-        && !sim.production().is_primary_factory(home.id)
-        && view
-            .own
-            .iter()
-            .any(|b| sim.production().is_primary_factory(b.id) && local(sim, view, profiles, b))
+    if !sim.production().is_primary_factory(home.id)
+        && view.own.iter().any(|b| {
+            barracks(profiles, b)
+                && sim.production().is_primary_factory(b.id)
+                && (local(sim, view, profiles, b)
+                    || (distance_sq(home.cell, b.cell) > 25 * 25
+                        && infantry_reach_near(sim, home.cell)
+                            .is_some_and(|r| !reaches(sim, r, b.cell, 4))))
+        })
     {
         orders.push([Command::TogglePrimaryFactory { entity_id: home.id }]);
     }
