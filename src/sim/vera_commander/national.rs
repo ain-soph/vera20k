@@ -23,6 +23,7 @@ pub(super) fn expansion(
     sim: &Simulation,
     rules: &RuleSet,
     view: &view::View,
+    state: &CommanderState,
     profiles: &model::Profiles,
     factories: &production::Factories,
     roster: &PlayerBuildRoster<'_>,
@@ -35,13 +36,14 @@ pub(super) fn expansion(
     let french = side.eq_ignore_ascii_case("French");
     let building = if french {
         let gun = rules.object("GTGCAN")?;
-        let mut caps = crate::sim::ai_tower_caps::Towers::of_house(
+        let mut caps = crate::sim::ai_tower_caps::Towers::with_commander(
             sim.entities(),
             sim.interner(),
             sim.houses(),
             rules,
             owner,
             sim.session().binary_frame(),
+            Some(state),
         );
         // Evaluate room and range separately from the actual grid below.
         caps.spare_power = i64::from(i32::MAX);

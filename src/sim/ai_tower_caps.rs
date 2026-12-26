@@ -440,6 +440,19 @@ impl Towers {
     ) -> Self {
         let commander: Option<&CommanderState> =
             houses.get(&owner).and_then(|house| house.vera_commander());
+        Self::with_commander(entities, interner, houses, rules, owner, frame, commander)
+    }
+
+    /// During a think the current survey belongs to the commander job.
+    pub fn with_commander(
+        entities: &EntityStore,
+        interner: &StringInterner,
+        houses: &Houses,
+        rules: &RuleSet,
+        owner: InternedId,
+        frame: u32,
+        commander: Option<&CommanderState>,
+    ) -> Self {
         let mut result = Self::of(
             entities,
             interner,
@@ -456,8 +469,9 @@ impl Towers {
         // Count damage to French power plants when the normal defense
         // planner checks the reserve for an additional cannon.
         if result.french {
-            for (id, entity, status) in entities.iter_with_status() {
-                if entity.owner() != owner || !status.is_object_alive() || status.in_limbo() {
+            for &id in entities.owned_ids(owner, EntityCategory::Structure) {
+                let Some((entity, status)) = entities.get_with_status(id) else { continue };
+                if !status.is_object_alive() || status.in_limbo() {
                     continue;
                 }
                 let Some(plant) = interner.object_type(entity.type_ref(), rules) else { continue };
