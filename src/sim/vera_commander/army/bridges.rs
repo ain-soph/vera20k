@@ -287,6 +287,17 @@ pub(super) fn engineers(
     };
     let frame = view.frame;
     let cut_off = state.land_reach == Some(false);
+    if tuning.next_gen {
+        for (&id, trip) in &state.hut_trips {
+            if view.unit(id).is_some_and(|u| !u.in_team && !u.docked && u.kind == Kind::Engineer)
+                && !state.boarding.contains_key(&id)
+                && view.contact(trip.hut).is_some_and(|e|
+                    view.enemies.contains(&e.owner) && sim.interner().resolve(e.type_id).eq_ignore_ascii_case("CAOUTP"))
+            {
+                orders.push([Command::Stop { entity_id: id }]);
+            }
+        }
+    }
     follow_engineer_trips(sim, profiles, state, view, log);
     // While the land army cannot reach the enemy, the broken bridges its
     // engineers cannot get to alive: the army clears the ground around the
