@@ -701,6 +701,9 @@ pub(crate) fn plan_with_roster(
             drones += 1;
         }
     }
+    let besieger = tuning.next_gen.then(||view.contacts().find(|e|
+        super::army::counterbattery::threatens(e,view,profiles) && e.kind==Kind::Naval))
+        .flatten().and_then(|e|profiles.get(e.type_id));
     let needs_cover = tuning.next_gen
         && situation.enemy_air.value >= 1200
         && aa_cover_cost * 2 < situation.enemy_air.value;
@@ -1087,6 +1090,10 @@ pub(crate) fn plan_with_roster(
                 && ((line_vehicle(profile) && profile.speed >= 5 && profile.ground_range < crate::sim::ai_tower_caps::SIEGE_RANGE)
                     || (profile.airport_bound && profile.hits_ground() && !situation.hold_jets)) {
                 entry.0 = entry.0.saturating_mul(3);
+            }
+            if besieger.is_some_and(|ship|profile.rate_vs(ship)>0)
+                && ((profile.naval && profile.hits_ships) || (profile.flies && !situation.hold_jets)) {
+                entry.0=entry.0.saturating_mul(3);
             }
             let speed = i128::from(profile.speed.clamp(3, 10) - 3);
             let bonus = match situation.approach {
