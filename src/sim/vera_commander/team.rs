@@ -1243,9 +1243,13 @@ fn build_brief(plan: &TeamPlan, snapshots: &[MemberSnapshot], member: InternedId
     {
         let eta = |s:&MemberSnapshot| s.report.approach_time
             .filter(|&(sector,_)|sector==target).map(|(_,frames)|frames);
+        // Use the same clock for every member on this front. Mixing
+        // estimates pairwise could make all three columns wait.
+        let timed=front_attackers.iter().all(|&id|
+            snapshots.iter().find(|s|s.id==id).and_then(eta).is_some());
         for &id in front_attackers.iter().filter(|&&id|id!=member){
             let Some(other)=snapshots.iter().find(|s|s.id==id) else {continue};
-            let delay=if let (Some(a),Some(b))=(eta(own),eta(other)){
+            let delay=if timed && let (Some(a),Some(b))=(eta(own),eta(other)){
                 b.saturating_sub(a).saturating_sub(30)
             } else {
                 let delta=isqrt(distance_sq(other.report.rally,target))-isqrt(distance_sq(own.report.rally,target));
@@ -1481,6 +1485,12 @@ mod tests {
         timed[1].report.approach_time=Some(((100,20),760));
         assert_eq!(build_brief(&plan,&timed,near).launch_delay,0);
         assert_eq!(build_brief(&plan,&timed,far).launch_delay,160);
+        let (_,_,third,_)=make_ids();
+        let mut trio=plan.clone();
+        trio.assignments.push((third,TeamRole::Flank,Some((100,20))));
+        let mixed=[timed[0],timed[1],snap(third,(50,20),6500,Some((100,20)),5030)];
+        assert_eq!(build_brief(&trio,&mixed,far).launch_delay,0);
+        assert!(build_brief(&trio,&mixed,near).launch_delay>0);
         timed[0].report.approach_time=Some(((20,20),950));
         assert_eq!(build_brief(&plan,&timed,far).launch_delay,0);
 
