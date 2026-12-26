@@ -65,7 +65,7 @@ pub(super) fn plan<'a>(
     ready: &[&Own],
     intruders: &[&Seen],
     marks: &[(u16, u16)],
-    claimed: &[u64],
+    claimed: &std::collections::BTreeSet<u64>,
 ) -> Option<StrikePlan<'a>> {
     let lead = profiles.get(ready.first()?.type_id)?;
     let air = force_of(ready, profiles);
@@ -339,11 +339,12 @@ pub(super) fn fly(
     orders: &mut Orders<'_>,
     strike: &[&Own],
 ) {
-    // Clear stale `STRIKE_MOVE` once a jet has returned to the ground so a
+    // Clear stale strike orders once a jet has returned to the ground so a
     // later airfield death is not counted as an in-flight strike loss.
     for &unit in strike.iter().filter(|unit| !unit.airborne) {
         if state.orders.get(&unit.id).is_some_and(|last| {
-            last.kind == STRIKE_MOVE && view.frame.saturating_sub(last.frame) >= 60
+            matches!(last.kind, STRIKE_MOVE | STRIKE_ATTACK)
+                && (!unit.ammo_full || view.frame.saturating_sub(last.frame) >= 60)
         }) {
             state.orders.remove(&unit.id);
         }

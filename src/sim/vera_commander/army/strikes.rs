@@ -46,13 +46,14 @@ fn flight_size(ready: &[&Own], target: &Seen, profiles: &Profiles, split: bool) 
     ready.len()
 }
 
-fn assigned(state: &ArmyState, strike: &[&Own], id: u64) -> bool {
-    strike.iter().any(|jet| {
-        jet.airborne
-            && state.orders.get(&jet.id).is_some_and(|order| {
-                matches!(order.kind, ATTACK | STRIKE_ATTACK) && order.target == id
-            })
-    })
+// Bound the number of complete target and route searches in a single think.
+const MAX_FLIGHTS: usize = 4;
+
+fn assignments(state: &ArmyState, strike: &[&Own], split: bool) -> BTreeSet<u64> {
+    strike.iter().filter(|jet| split && jet.airborne).filter_map(|jet| {
+        let order = state.orders.get(&jet.id)?;
+        matches!(order.kind, ATTACK | STRIKE_ATTACK).then_some(order.target)
+    }).collect()
 }
 
 #[allow(
@@ -109,48 +110,46 @@ pub(super) fn strike_air(
     {
         return;
     }
-    let mut claimed: Vec<u64> = view
-        .seen
-        .iter()
-        .filter(|target| tuning.next_gen && assigned(state, strike, target.id))
-        .map(|target| target.id)
-        .collect();
-    let mut ready = ready.as_slice();
-    while !ready.is_empty() {
-        let air = force_of(ready, profiles);
-        // A new airstrike needs a current contact. Remembered anti-air cover
-        // still informs the risk of flying there: within 10 cells, or with
-        // `AirLessons=` within the reach of its weapons that hit aircraft, if
-        // farther.
-        const COVER_RADIUS: u16 = 10;
-        const COVER_RADIUS_MAX: i32 = 512;
-        let cover_reach = |profile: &Profile| {
-            if tuning.air_lessons {
-                u16::try_from(
-                    profile
-                        .air_range
-                        .saturating_add(1)
-                        .clamp(0, COVER_RADIUS_MAX),
-                )
-                .unwrap_or(COVER_RADIUS_MAX as u16)
-                .max(COVER_RADIUS)
-            } else {
-                COVER_RADIUS
-            }
-        };
-        let mut anti_air_by_cell = BTreeMap::<(u16, u16), Vec<_>>::new();
-        let mut widest = COVER_RADIUS;
-        for other in memory.objects.values() {
-            if let Some(profile) = profiles.get(other.type_id)
-                && profile.hits_air()
-            {
-                widest = widest.max(cover_reach(profile));
-                anti_air_by_cell
-                    .entry(other.cell)
-                    .or_default()
-                    .push((other, profile));
-            }
+    // A new airstrike needs a current contact. Remembered anti-air cover
+    // still informs the risk of flying there: within 10 cells, or with
+    // `AirLessons=` within the reach of its weapons that hit aircraft, if
+    // farther.
+    const COVER_RADIUS: u16 = 10;
+    const COVER_RADIUS_MAX: i32 = 512;
+    let cover_reach = |profile: &Profile| {
+        if tuning.air_lessons {
+            u16::try_from(
+                profile
+                    .air_range
+                    .saturating_add(1)
+                    .clamp(0, COVER_RADIUS_MAX),
+            )
+            .unwrap_or(COVER_RADIUS_MAX as u16)
+            .max(COVER_RADIUS)
+        } else {
+            COVER_RADIUS
         }
+    };
+    let mut anti_air_by_cell = BTreeMap::<(u16, u16), Vec<_>>::new();
+    let mut widest = COVER_RADIUS;
+    for other in memory.objects.values() {
+        if let Some(profile) = profiles.get(other.type_id)
+            && profile.hits_air()
+        {
+            widest = widest.max(cover_reach(profile));
+            anti_air_by_cell
+                .entry(other.cell)
+                .or_default()
+                .push((other, profile));
+        }
+    }
+    let mut claimed = assignments(state, strike, tuning.next_gen);
+    let mut ready = ready.as_slice();
+    for _ in 0..MAX_FLIGHTS {
+        if ready.is_empty() {
+            break;
+        }
+        let air = force_of(ready, profiles);
         // How near its own buildings its strikes' splash may fall.
         let splash = ready
             .iter()
@@ -237,6 +236,9 @@ pub(super) fn strike_air(
         let Some(((tier, _), target, safe)) = best else {
             break;
         };
+        if min_ready && (!safe || tier < 2) {
+            break;
+        }
         if tuning.next_gen
             && tier < 2
             && (ready.len() < strike.len() && strike.iter().any(|j| !j.airborne && !j.ammo_full))
@@ -262,7 +264,7 @@ pub(super) fn strike_air(
                 orders.attack(state, flight, target);
             }
         }
-        claimed.push(target.id);
+        claimed.insert(target.id);
         ready = rest;
     }
 }
@@ -321,6 +323,16 @@ pub(super) fn note_strike_losses(
         return;
     }
     let frame = view.frame;
+    // Observe landings before a repair trip or another plan can omit the
+    // jet from the strike group. Keep a launch still waiting for takeoff.
+    state.orders.retain(|id, order| {
+        !matches!(order.kind, STRIKE_MOVE | STRIKE_ATTACK)
+            || !view.unit(*id).is_some_and(|jet| {
+                !jet.airborne && (!jet.ammo_full
+                    || (frame.saturating_sub(order.frame) >= 60
+                        && !matches!(jet.mission, Some(MissionType::Attack | MissionType::Move))))
+            })
+    });
     state
         .drop_fails
         .retain(|&(_, at)| frame.saturating_sub(at) < DROP_FAIL_FRAMES);
@@ -418,14 +430,12 @@ fn strike_by_ways(
     {
         return;
     }
-    let mut claimed: Vec<u64> = view
-        .seen
-        .iter()
-        .filter(|target| tuning.next_gen && assigned(state, strike, target.id))
-        .map(|target| target.id)
-        .collect();
+    let mut claimed = assignments(state, strike, tuning.next_gen);
     let mut ready = ready.as_slice();
-    while !ready.is_empty() {
+    for _ in 0..MAX_FLIGHTS {
+        if ready.is_empty() {
+            break;
+        }
         let Some(plan) = sorties::plan(
             sim, rules, view, memory, profiles, tuning, state, dangers, ready, intruders, &marks,
             &claimed,
@@ -437,6 +447,9 @@ fn strike_by_ways(
             .turns
             .first()
             .is_none_or(|&turn| turn == plan.target.cell);
+        if min_ready && (!direct || !plan.lethal || plan.loss > 0) {
+            break;
+        }
         if tuning.next_gen && !plan.lethal && strike.iter().any(|j| !j.airborne && !j.ammo_full) {
             break;
         }
@@ -459,7 +472,7 @@ fn strike_by_ways(
             ));
         }
         sorties::launch(tuning, state, orders, flight, &plan);
-        claimed.push(plan.target.id);
+        claimed.insert(plan.target.id);
         ready = rest;
     }
 }

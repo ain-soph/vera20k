@@ -808,6 +808,20 @@ fn cancelled_split_jet_keeps_its_own_target_on_the_way_home() {
     assert!(moves(&a.strike(&tuning, &mut state)).is_some());
     assert_eq!(state.orders[&1].target, 50);
     assert_eq!(state.strike_target, Some(51));
+
+    // Destroying a reloading jet at its pad cannot mark a cancelled target.
+    a.next_think(|jet| {
+        if jet.id == 1 {
+            jet.airborne = false;
+            jet.ammo_full = false;
+            jet.mission = Some(MissionType::Sleep);
+        }
+    });
+    strikes::note_strike_losses(&a.view, &a.memory, &tuning, &mut state, &mut Vec::new());
+    assert!(!state.orders.contains_key(&1));
+    a.view.own.retain(|jet| jet.id != 1);
+    strikes::note_strike_losses(&a.view, &a.memory, &tuning, &mut state, &mut Vec::new());
+    assert!(state.drop_fails.is_empty());
 }
 
 #[test]
