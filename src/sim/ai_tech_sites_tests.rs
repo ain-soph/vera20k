@@ -1708,7 +1708,10 @@ fn a_second_barracks_and_a_tower_can_cover_a_remote_derrick() {
     assert!(tech_site(&sim, &rules, owner, barracks).is_none());
     sim.spawn_object("BARR", "Russians", 30, 36, 0, &rules).unwrap();
     assert!(tech_site(&sim, &rules, owner, barracks).unwrap().0 < 49);
-    assert!(tech_site(&sim, &rules, owner, rules.object("PILL").unwrap()).unwrap().0 > 49);
+    sim.spawn_object("BARR", "Russians", 45, 31, 0, &rules).unwrap();
+    sim.spawn_object("CAOILD", "Russians", 59, 31, 0, &rules).unwrap();
+    let tower = tech_site(&sim, &rules, owner, rules.object("PILL").unwrap()).unwrap();
+    assert!((50..=54).contains(&tower.0));
 }
 
 #[test]

@@ -404,12 +404,15 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
         return None;
     }
     // The first barracks always serves the main base.
-    if barracks && !test.substrate.entities.iter_sorted().any(|(id, e)|
-        e.owner() == test.owner && test.substrate.entities.status(id).is_some_and(|s| !s.in_limbo() && !s.is_dying())
-        && test.interner.object_type(e.type_ref(), test.rules).is_some_and(|other|
-            other.factory_type() == ty.factory_type()
-            && distance((i32::from(e.position.rx()), i32::from(e.position.ry())), scene.center) <= 18))
-    { return None; }
+    let posts: Vec<_> = test.substrate.entities.iter_sorted().filter_map(|(id, e)| {
+        if e.owner() != test.owner || e.category() != EntityCategory::Structure { return None; }
+        let status = test.substrate.entities.status(id)?;
+        let other = test.interner.object_type(e.type_ref(), test.rules)?;
+        (!status.in_limbo() && !status.is_dying()
+            && other.factory_type() == Some(crate::rules::object_type::FactoryType::InfantryType))
+            .then_some((i32::from(e.position.rx()), i32::from(e.position.ry())))
+    }).collect();
+    if barracks && !posts.iter().any(|&p| distance(p, scene.center) <= 18) { return None; }
     let (w, h) = foundation_size(ty);
     let mut candidates = Vec::new();
     for (id, entity) in test.substrate.entities.iter_sorted() {
@@ -432,6 +435,7 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
         if !oil && distance(at, front) >= distance(scene.center, front) {
             continue;
         }
+        let reinforce = !barracks && oil && posts.iter().any(|&p| distance(p, at) <= 8);
         let level = test.level(at.0, at.1);
         for dy in -5..=5 {
             for dx in -5..=5 {
@@ -439,7 +443,7 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
                 let toward = distance(cell, front) < distance(at, front);
                 if distance(cell, at) <= 5 && toward != barracks {
                     let rank = if barracks { -distance(cell, front) } else { distance(cell, front) };
-                    candidates.push((rank, cell.0 - w / 2, cell.1 - h / 2, level));
+                    candidates.push(((!reinforce, rank), cell.0 - w / 2, cell.1 - h / 2, level));
                 }
             }
         }
