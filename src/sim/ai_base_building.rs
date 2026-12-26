@@ -2472,9 +2472,11 @@ fn exit_building_placement(
                 ty,
                 site,
             );
+        let retry_shipyard = ty.naval && player_rules
+            && node.is_some_and(|i| plan_node(&sim.houses, owner, i).retry_count > 0);
         let needs_open_site = locked_wall_site.is_none()
             && vera_site.is_none()
-            && (building_site_invalid || touches_tech_wall);
+            && (building_site_invalid || touches_tech_wall || retry_shipyard);
         let site = if commander && needs_open_site {
             match open_site(
                 sim.playfield_bounds(),
@@ -2773,7 +2775,16 @@ fn open_site(
     );
     let walls = crate::sim::ai_tech_sites::ring_walls(&test);
     let name = interner.resolve(owner);
+    // A legal coastal footprint can still fail at placement. Vary the next
+    // attempt among legal alternatives, falling back if the shore is narrow.
+    let retry = if ty.naval && house.commander_uses_player_rules(session.rule_policy()) {
+        house.base_plan().nodes().iter()
+            .filter(|n| n.type_or_control == ty.base_plan_type_index)
+            .map(|n| n.retry_count).max().unwrap_or(0)
+    } else { 0 };
     let search = |anchor: (u16, u16), max_reach: i32| {
+        let mut skip = if retry > 0 { 1 + (session.battle_frame() / 150) % 12 } else { 0 };
+        let mut fallback = None;
         if anchor == (0, 0) {
             return None;
         }
@@ -2789,12 +2800,14 @@ fn open_site(
                     if let Some(site) =
                         test.admits_cached(x, y, center_level, Some(&providers), walls.as_ref())
                     {
-                        return Some(site);
+                        if skip == 0 { return Some(site); }
+                        fallback = Some(site);
+                        skip -= 1;
                     }
                 }
             }
         }
-        None
+        fallback
     };
     if let Some(site) = search(center, OPEN_SITE_REACH) {
         return Some(site);
