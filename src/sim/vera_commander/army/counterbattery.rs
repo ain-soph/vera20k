@@ -60,7 +60,8 @@ pub(super) fn respond(
             .filter(|s| {
                 !orders.held(s.id)
                     && !s.docked
-                    && distance_sq(s.cell, e.cell) <= 32 * 32
+                    && distance_sq(s.cell, e.cell) <= if p.underwater { 64 * 64 } else { 32 * 32 }
+                    && (!p.underwater || reachable_near(sim, MovementZone::Water, s.cell, e.cell, 1).is_some())
                     && profiles.get(s.type_id).is_some_and(|gun| {
                         let r = gun.ground_range.clamp(1, 32);
                         gun.rate_vs(p) > 0
