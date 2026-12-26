@@ -1800,6 +1800,17 @@ fn think_with_cache(
         }
         if refineries == 0 { refinery() } else { first_war_factory() }
     };
+    let oil_barracks = || {
+        if !tuning.next_gen || factories.barracks != 1 || factories.war_factories == 0
+            || money < 4000 || !econ_ready || situation.income_inactive
+            || !view.own.iter().any(|u| sim.interner().resolve(u.type_id) == "CAOILD"
+                && model::distance_sq(u.cell, view.base_center) > 18 * 18)
+            || !view.own.iter().any(|u| u.kind == model::Kind::Defense
+                && model::distance_sq(u.cell, view.base_center) <= 12 * 12)
+        { return None; }
+        let index = wanted_from_roster(sim, rules, &view, Some(&roster), &rules.build_barracks_types)?;
+        (!site_failed(sim.houses().get(&owner)?, index)).then_some(index)
+    };
     state.wanted_building = power_plant(true)
         .or_else(opening)
         .or_else(first_war_factory)
@@ -1810,6 +1821,7 @@ fn think_with_cache(
             power_plant(false)
                 .or_else(|| field_first().then(refinery).flatten())
                 .or(mcv_prerequisite)
+                .or_else(oil_barracks)
                 .or_else(tech)
                 .or_else(refinery)
         } else {

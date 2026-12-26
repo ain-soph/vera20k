@@ -389,10 +389,11 @@ fn provides_paradrop(rules: &RuleSet, building: &ObjectType) -> bool {
 /// Cover a captured forward airport once the base has a tower of its own.
 fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
     let ty = test.ty;
-    if !ty.is_base_defense || ty.wall || ty.gate || ty.naval
+    let barracks = ty.factory_type() == Some(crate::rules::object_type::FactoryType::InfantryType);
+    if (!ty.is_base_defense && !barracks) || ty.wall || ty.gate || ty.naval
         || ty.refinery || ty.construction_yard
         || crate::sim::superweapon::type_super_weapons(ty).next().is_some()
-        || (ty.anti_armor_value <= 0 && ty.anti_infantry_value <= 0)
+        || (!barracks && ty.anti_armor_value <= 0 && ty.anti_infantry_value <= 0)
         || !tuning(test.houses, test.rules, test.owner)?.next_gen {
         return None;
     }
@@ -401,6 +402,13 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
         || !scene.raids.is_empty() {
         return None;
     }
+    // The first barracks always serves the main base.
+    if barracks && !test.substrate.entities.iter_sorted().any(|(id, e)|
+        e.owner() == test.owner && test.substrate.entities.status(id).is_some_and(|s| !s.in_limbo() && !s.is_dying())
+        && test.interner.object_type(e.type_ref(), test.rules).is_some_and(|other|
+            other.factory_type() == ty.factory_type()
+            && distance((i32::from(e.position.rx()), i32::from(e.position.ry())), scene.center) <= 18))
+    { return None; }
     let (w, h) = foundation_size(ty);
     let mut candidates = Vec::new();
     for (id, entity) in test.substrate.entities.iter_sorted() {
@@ -409,24 +417,28 @@ fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
             continue;
         }
         let Some(airport) = test.interner.object_type(entity.type_ref(), test.rules) else { continue };
-        if !provides_paradrop(test.rules, airport) {
+        let oil = airport.id.eq_ignore_ascii_case("CAOILD") && airport.base_normal;
+        if !oil && (barracks || !provides_paradrop(test.rules, airport)) {
             continue;
         }
         let (aw, ah) = foundation_size(airport);
         let at = (i32::from(entity.position.rx()) + aw / 2, i32::from(entity.position.ry()) + ah / 2);
-        if distance(at, scene.center) <= 14 || scene.ground_defenses.iter().any(|&d| distance(at, d) <= 7) {
+        if distance(at, scene.center) <= 14
+            || (!barracks && scene.ground_defenses.iter().any(|&d| distance(at, d) <= 7)) {
             continue;
         }
         let Some(&front) = scene.threats.iter().min_by_key(|&&t| distance(at, t)) else { continue };
-        if distance(at, front) >= distance(scene.center, front) {
+        if !oil && distance(at, front) >= distance(scene.center, front) {
             continue;
         }
         let level = test.level(at.0, at.1);
         for dy in -5..=5 {
             for dx in -5..=5 {
                 let cell = (at.0 + dx, at.1 + dy);
-                if distance(cell, at) <= 5 && distance(cell, front) < distance(at, front) {
-                    candidates.push((distance(cell, front), cell.0 - w / 2, cell.1 - h / 2, level));
+                let toward = distance(cell, front) < distance(at, front);
+                if distance(cell, at) <= 5 && toward != barracks {
+                    let rank = if barracks { -distance(cell, front) } else { distance(cell, front) };
+                    candidates.push((rank, cell.0 - w / 2, cell.1 - h / 2, level));
                 }
             }
         }

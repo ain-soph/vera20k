@@ -20,7 +20,7 @@ fn tech_rules_with_mobile_base(mobile: bool) -> RuleSet {
          [Countries]\n0=Americans\n1=Russians\n\
          [Americans]\nSide=GDI\n[Russians]\nSide=Nod\n\
          [InfantryTypes]\n[AircraftTypes]\n[VehicleTypes]\n\
-         [BuildingTypes]\n0=YARD\n1=REFN\n2=WEAP\n3=LAB\n4=REACTOR\n5=POWR\n6=PILL\n7=DEPOT\n8=WALL\n9=CLON\n10=BARR\n11=VAULT\n12=AIRPORT\n13=AA\n14=SILO\n15=PROTECTED\n\
+         [BuildingTypes]\n0=YARD\n1=REFN\n2=WEAP\n3=LAB\n4=REACTOR\n5=POWR\n6=PILL\n7=DEPOT\n8=WALL\n9=CLON\n10=BARR\n11=VAULT\n12=AIRPORT\n13=AA\n14=SILO\n15=PROTECTED\n16=CAOILD\n[CAOILD]\nStrength=500\nNeedsEngineer=yes\nBaseNormal=yes\n\
          [SuperWeaponTypes]\n0=ParaDropSpecial\n1=NukeSpecial\n\
          [ParaDropSpecial]\nType=ParaDrop\n[NukeSpecial]\nType=MultiMissile\n\
          [PROTECTED]\nStrength=400\nIsBaseDefense=yes\nAntiInfantryValue=10\nSuperWeapon=NukeSpecial\n\
@@ -1696,6 +1696,20 @@ fn other_capturable_superweapons_do_not_get_airport_cover() {
     let silo = rules.object("SILO").unwrap();
     assert!(silo.needs_engineer && silo.base_normal && silo.super_weapon.is_some());
     assert!(!super::provides_paradrop(&rules, silo));
+}
+
+#[test]
+fn a_second_barracks_and_a_tower_can_cover_a_remote_derrick() {
+    let rules = tech_rules();
+    let (mut sim, owner) = tech_arena(&rules, AiProfile::Adaptive, 5000);
+    remember_enemy_base(&mut sim, owner, (60, 31));
+    sim.spawn_object("CAOILD", "Russians", 49, 31, 0, &rules).unwrap();
+    sim.spawn_object("PILL", "Russians", 34, 31, 0, &rules).unwrap();
+    let barracks = rules.object("BARR").unwrap();
+    assert!(tech_site(&sim, &rules, owner, barracks).is_none());
+    sim.spawn_object("BARR", "Russians", 30, 36, 0, &rules).unwrap();
+    assert!(tech_site(&sim, &rules, owner, barracks).unwrap().0 < 49);
+    assert!(tech_site(&sim, &rules, owner, rules.object("PILL").unwrap()).unwrap().0 > 49);
 }
 
 #[test]
