@@ -4,6 +4,12 @@ use super::*;
 
 const APPROACH: u8 = 17;
 const SERVICE: u8 = 18;
+const APPROACH_TIMEOUT: u32 = 450;
+const SERVICE_TIMEOUT: u32 = 900;
+
+fn deadline(kind: u8) -> u32 {
+    if kind == SERVICE { SERVICE_TIMEOUT } else { APPROACH_TIMEOUT }
+}
 
 fn landed(jet: &Own, contact: bool) -> bool {
     contact && !jet.airborne && matches!(jet.mission, Some(MissionType::Sleep | MissionType::Guard))
@@ -27,7 +33,8 @@ pub(super) fn route(
                 Kind::Vehicle | Kind::Naval => o.kind == ENTER,
                 _ => false,
             };
-            (reserved && view.frame.saturating_sub(o.frame) < 900).then_some(o.target)
+            let limit = if actor.kind == Kind::Air { deadline(o.kind) } else { SERVICE_TIMEOUT };
+            (reserved && view.frame.saturating_sub(o.frame) < limit).then_some(o.target)
         })
         .collect();
     strike.retain(|&jet| {
@@ -65,11 +72,20 @@ pub(super) fn route(
                     && facility(b).is_some_and(|t| {
                         t.helipad && ty.dock.iter().any(|id| id.eq_ignore_ascii_case(&t.id))
                     })
-                    && (contact(b.id) || available(b))
+                    && available(b)
             })
             .min_by_key(|b| (!contact(b.id), near(b)));
         let Some(pad) = pad else {
-            return last.is_none();
+            // A lost or fully occupied airfield must not suspend recovery forever.
+            if let Some(order) = last {
+                if view.frame.saturating_sub(order.frame) < deadline(order.kind)
+                    && view.unit(order.target).is_some_and(available)
+                {
+                    return false;
+                }
+                state.orders.remove(&jet.id);
+            }
+            return true;
         };
         if last.is_none() && !contact(pad.id) {
             return true;
@@ -143,16 +159,18 @@ pub(super) fn route(
                     }
                     return false;
                 }
-                if age < 450 && view.unit(order.target).is_some() {
+                if age < APPROACH_TIMEOUT && order.target == pad.id {
                     return false;
                 }
             } else if let Some(bay) = view.unit(order.target)
                 && jet.hp < ty.strength
+                && available(bay)
+                && facility(bay).is_some_and(|t| t.unit_repair && !t.helipad)
             {
-                if order.kind == SERVICE && age < 900 {
+                if order.kind == SERVICE && age < SERVICE_TIMEOUT {
                     return false;
                 }
-                if order.kind == APPROACH && age < 450 && available(bay) {
+                if order.kind == APPROACH && age < APPROACH_TIMEOUT {
                     if returning {
                         send(bay, SERVICE, bay.cell);
                     }
@@ -276,5 +294,26 @@ mod tests {
         view.own[2].airborne = false;
         assert!(landed(&view.own[2], true));
         assert!(!landed(&view.own[2], false));
+
+        // With no pad, an active trip may finish but cannot hold a jet past
+        // either timeout. An already lost pad releases its return order too.
+        view.own.remove(0);
+        view.own[1].hp = 50;
+        for (kind, target, age, held) in [
+            (APPROACH, bay, 449, true),
+            (APPROACH, bay, 450, false),
+            (SERVICE, bay, 899, true),
+            (SERVICE, bay, 900, false),
+            (ENTER, pad, 1, false),
+        ] {
+            view.frame = 1000 + age;
+            state.orders.insert(90, LastOrder { kind, target, frame: 1000 });
+            let mut group = vec![&view.own[1]];
+            let mut orders = Orders::new(view.owner, 1, view.frame);
+            route(&sim, &rules, &view, &mut state, &mut orders, &mut group);
+            assert_eq!(state.orders.contains_key(&90), held);
+            assert_eq!(group.is_empty(), held);
+            assert!(orders.into_groups().is_empty());
+        }
     }
 }
