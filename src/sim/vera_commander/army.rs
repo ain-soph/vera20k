@@ -1720,7 +1720,7 @@ pub(crate) fn think_keeping(
     }
 
     if tuning.next_gen && !tuning.turtle && state.mode != Mode::Retreat {
-        bridges::deny_oil(sim, view, profiles, state, orders);
+        bridges::deny_enemy_tech(sim, view, profiles, state, orders);
     }
 
     // Nearby garrisons get infantry from home (`RateGarrisons=`).
