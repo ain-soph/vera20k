@@ -1049,6 +1049,23 @@ pub(super) fn manage_spies(
             continue;
         }
 
+        if tuning.next_gen {
+            let vehicles:Vec<_>=view.contacts().filter(|e|profiles.get(e.type_id)
+                .is_some_and(|p|p.crusher && !p.naval && !p.flies))
+                .map(|e|e.cell).collect();
+            if let Some(cell)=bypass_traffic(spy.cell,target_cell,&vehicles,&detectors,
+                |cell|unit_reaches(sim,profiles,spy,cell,0)){
+                if cell==spy.cell {
+                    if matches!(spy.mission,Some(MissionType::Move|MissionType::Capture)) {
+                        orders.push([Command::Stop{entity_id:spy.id}]);
+                        state.orders.remove(&spy.id);
+                    }
+                } else {
+                    orders.move_to_exact(state,spy,cell);
+                }
+                continue;
+            }
+        }
         orders.capture(state, spy, target_id);
         if frame % 600 < tuning.think_frames.max(1) as u32 {
             let _ = memory;
@@ -1173,4 +1190,37 @@ pub(super) fn friendly_infantry_in_3x3(
             && (i32::from(ally.cell.0) - cx).abs() <= 1
             && (i32::from(ally.cell.1) - cy).abs() <= 1
     })
+}
+
+// Recheck the next leg each think. A disguised spy is still crushable.
+fn bypass_traffic(from:(u16,u16),goal:(u16,u16),cars:&[(u16,u16)],dogs:&[(u16,u16)],reachable:impl Fn((u16,u16))->bool)->Option<(u16,u16)>{
+    let next=toward(from,goal,14);
+    if !cars.iter().any(|&c|distance_to_way_sq(c,from,next)<=9 && distance_sq(c,goal)<distance_sq(from,goal)+10){
+        return None;
+    }
+    let mut best=None;
+    for advance in [8,4,0,-3] {
+        for offset in [-5,5,-8,8] {
+            let cell=sideways(toward(from,goal,advance),from,goal,offset);
+            if cars.iter().any(|&c|distance_sq(c,cell)<=9 || distance_to_way_sq(c,from,cell)<distance_sq(c,from).min(9))
+                || dogs.iter().any(|&d|distance_to_way_sq(d,from,cell)<=DETECTOR_AVOID_CELLS.pow(2))
+                || !reachable(cell){continue;}
+            let key=(distance_sq(cell,goal),cell);
+            if best.is_none_or(|prior|key<prior){best=Some(key);}
+        }
+    }
+    Some(best.map_or(from,|(_,c)|c))
+}
+
+#[cfg(all(test,tests_sim_commander))]
+#[test]
+fn spy_skirts_traffic_without_approaching_a_dog(){
+    let from=(10,20);
+    let goal=(42,20);
+    let cars=[(17,20)];
+    let side=bypass_traffic(from,goal,&cars,&[(17,12)],|_|true).unwrap();
+    assert!(side.1>20);
+    assert!(distance_to_way_sq(cars[0],from,side)>=9);
+    assert_eq!(bypass_traffic(from,goal,&[],&[],|_|true),None);
+    assert_eq!(bypass_traffic(from,goal,&cars,&[],|_|false),Some(from));
 }
