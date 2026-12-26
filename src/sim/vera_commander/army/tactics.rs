@@ -987,7 +987,8 @@ pub(super) fn manage_spies(
             let Some(profile) = profiles.get(type_id) else {
                 continue;
             };
-            if !profile.spyable || !unit_reaches(sim, profiles, spy, cell, 4) {
+            if !profile.spyable || (!unit_reaches(sim, profiles, spy, cell, 4)
+                && !(tuning.next_gen && insertion::can_fly(sim,view,profiles,state,spy,id))) {
                 continue;
             }
             if detectors
@@ -1037,7 +1038,10 @@ pub(super) fn manage_spies(
             continue;
         };
 
-        if tuning.next_gen {state.spy_goals.insert(spy.id,target_id);}
+        if tuning.next_gen {
+            state.spy_goals.insert(spy.id,target_id);
+            if !unit_reaches(sim,profiles,spy,target_cell,4) { continue; }
+        }
 
         // Step 3: Route around visible detectors (dogs / psychic sensors) en route.
         if let Some(&dog) = detectors.iter().find(|&&dog| {

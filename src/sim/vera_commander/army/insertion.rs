@@ -44,6 +44,26 @@ pub(crate) fn opportunity(sim: &Simulation, rules: &RuleSet, v: &View, p: &Profi
     })
 }
 
+pub(super) fn can_fly(
+    sim: &Simulation,
+    v: &View,
+    p: &Profiles,
+    s: &ArmyState,
+    rider: &Own,
+    id: u64,
+) -> bool {
+    v.contact(id).is_some_and(|target| {
+        v.own.iter().any(|u| {
+            carrier(sim, u, true)
+                && sim.interner().resolve(u.type_id) == "SHAD"
+                && distance_sq(u.cell, rider.cell) <= 18 * 18
+                && !s.drops.iter().any(|d| d.lift == u.id)
+                && !s.insertions.iter().any(|r| r.carrier == u.id)
+                && approach(sim, v, p, u, target, true).is_some()
+        })
+    })
+}
+
 fn approach(
     sim: &Simulation,
     v: &View,
@@ -195,6 +215,18 @@ pub(super) fn run(
         .any(|r| !r.boarded && frame.saturating_sub(r.since) < 180);
     for mut r in raids {
         let age = frame.saturating_sub(r.since);
+        if age > 3000 && r.released.is_none() {
+            if let Some(u) = v.unit(r.carrier)
+                && u.passengers > 0
+            {
+                if distance_sq(u.cell, v.base_center) <= 64 {
+                    o.unload(u.id);
+                } else {
+                    o.move_to(s, &[u], v.base_center);
+                }
+            }
+            continue;
+        }
         let rider = v.unit(r.passenger);
         if let Some(t) = r.released {
             if !r.spy && v.unit(r.target).is_some_and(|b| b.kind.building()) {
@@ -262,7 +294,7 @@ pub(super) fn run(
             continue;
         }
         r.boarded = true;
-        if u.mission == Some(MissionType::Unload) {
+        if age < 2100 && u.mission == Some(MissionType::Unload) {
             s.insertions.push(r);
             continue;
         }
@@ -314,7 +346,9 @@ pub(super) fn run(
             }
         }
         if !send {
-            s.insertion_retry = frame.saturating_add(450);
+            if r.target != 0 {
+                s.insertion_retry = frame.saturating_add(450);
+            }
             if distance_sq(u.cell, v.base_center) <= 64 {
                 o.unload(u.id);
             } else {
