@@ -725,3 +725,49 @@ fn spy_rules_default_to_the_constructor_values() {
     assert_eq!(rules.general.spy_power_blackout, 0);
     assert_eq!(rules.general.spy_money_steal_percent.bits(), 0x3F00_0000);
 }
+
+/// #6835. Run the actual entry mission before testing the rank of new infantry.
+#[cfg(tests_sim_p_s)]
+#[test]
+fn barracks_infiltration_promotes_future_infantry_unless_radar_takes_precedence() {
+    for radar in [false, true] {
+        let ini = ARENA_RULES.replace(
+            "Power=-20",
+            &format!(
+                "Power=-20\nFactory=InfantryType\nSpyable=yes\nRadar={}",
+                if radar { "yes" } else { "no" }
+            ),
+        );
+        let rules = RuleSet::from_ini_with_fixed_art_for_test(
+            &crate::sim::arena_fixture::clear_ground_ini(&ini),
+            &IniFile::from_str(ARENA_ART),
+        )
+        .unwrap();
+        let (mut sim, grid) = arena(&rules);
+        let owner = sim.interner.get("Americans").unwrap();
+        let spy = spawn(&mut sim, &rules, "SPY", "Americans", 6, 10);
+        let before = spawn(&mut sim, &rules, "GI", "Americans", 4, 20);
+        let barracks = spawn(&mut sim, &rules, "DEPOT", "Russians", 10, 10);
+        capture(&mut sim, spy, barracks);
+        assert!(run_until(
+            &mut sim,
+            &rules,
+            &grid,
+            300,
+            &mut Vec::new(),
+            |sim| { !sim.entities().is_object_alive(spy) }
+        ));
+        assert_eq!(sim.houses.get(&owner).unwrap().veteran_infantry(), !radar);
+        let after = spawn(&mut sim, &rules, "GI", "Americans", 6, 20);
+        let rank = |id| sim.entities().get(id).unwrap().veterancy.rank_kind();
+        assert_eq!(rank(before), VeterancyRank::Rookie);
+        assert_eq!(
+            rank(after),
+            if radar {
+                VeterancyRank::Rookie
+            } else {
+                VeterancyRank::Veteran
+            }
+        );
+    }
+}
