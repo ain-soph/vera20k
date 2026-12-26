@@ -30,6 +30,10 @@ pub(super) fn regroup(
         .chain([isqrt(distance_sq(center, state.step)), 6])
         .max()
         .unwrap_or(6);
+    // A deep rank can extend past every current unit. Bound both axes
+    // by the last row, four sideways cells and the two-cell reach search.
+    let (depth, _) = slot(3, group.len() - 1);
+    let radius = radius.max((depth + 4 + 2) * 2);
     let guns: Vec<_> = view
         .contacts()
         .filter_map(|e| {
@@ -92,11 +96,10 @@ pub(super) fn regroup(
             None if u.airborne => Some(line),
             _ => None,
         };
-        let Some(goal) = goal.filter(|&cell| {
+        // Without a safe slot, stop the previous advance where it is safe.
+        let goal = goal.filter(|&cell| {
             safe(cell, 1) && !orders.blocks_ground_cell(cell, false) && occupied.insert(cell)
-        }) else {
-            continue;
-        };
+        }).unwrap_or(u.cell);
         if distance_sq(u.cell, goal) > 4 {
             orders.move_to(state, &[u], goal);
         } else if state

@@ -188,6 +188,28 @@ fn shots(state: &ArmyState, id: u64) -> usize {
 }
 
 #[test]
+fn deep_diagonal_ranks_stay_out_of_fire_behind_the_column() {
+    let f = Field::new();
+    let units = (1..=28).map(|id| Own {
+        cell: if id <= 14 { (30, 22) } else { (30, 38) },
+        ..f.tank(id)
+    }).collect();
+    let mut view = huts_view(1000, units, vec![]);
+    let mut state = ArmyState { step: (38, 38), step_frame: 970, ..Default::default() };
+    let mut orders = Orders::new(view.owner, 1, view.frame);
+    view.seen.push(f.enemy(50, "TOWER", (39, 39), 500));
+    view.seen.push(f.enemy(51, "TOWER", (15, 15), 500));
+    assert!(staging::regroup(
+        &f.sim, &view, &f.profiles, &mut state, &mut orders,
+        &view.army().collect::<Vec<_>>(), (30, 30),
+    ));
+    assert!(!state.orders.is_empty());
+    for order in state.orders.values().filter(|order| order.kind == MOVE) {
+        assert!(distance_sq(decode_cell_key(order.target), (15, 15)) > 6 * 6);
+    }
+}
+
+#[test]
 fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
     let mut f = Field::new();
     f.sim.spawn_object("TANK", "Americans", 12, 16, 0, &f.rules).unwrap();
