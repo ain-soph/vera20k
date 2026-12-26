@@ -2537,6 +2537,8 @@ fn an_unneeded_robot_center_waits_without_blocking_the_next_node() {
         &sim.substrate, &sim.interner, &sim.session, &mut sim.houses, None, &rules, owner, -1, None
     );
     assert_eq!(next(&mut sim), Some(1));
+    sim.vera_commander_mut(owner).unwrap().army.land_reach = Some(false);
+    assert_eq!(next(&mut sim), Some(1));
     sim.vera_commander_mut(owner).unwrap().plan_mut_for_test().unit.push(0);
     assert_eq!(next(&mut sim), Some(0));
 }

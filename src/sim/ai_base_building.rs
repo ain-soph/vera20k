@@ -755,8 +755,7 @@ fn is_unplaced_wall_tower(rules: &RuleSet, node: &BasePlanNode) -> bool {
 }
 
 /// GAROBO is in the generic base plan even without a use for Robot
-/// Tanks. Keep the unlock available across water, where the tanks can
-/// reach the enemy without transports, and rebuild for existing robots.
+/// Tanks. Require a planned purchase or an existing robot even on islands.
 fn defer_robot_center(
     substrate: &ObjectSubstrate,
     interner: &StringInterner,
@@ -773,8 +772,7 @@ fn defer_robot_center(
     }
     let Some(commander) = house.vera_commander() else { return false };
     let Some(index) = rules.type_array_index(ObjectCategory::Vehicle, "ROBO") else { return false };
-    if commander.army.land_reach == Some(false)
-        || commander.plan().unit.contains(&index)
+    if commander.plan().unit.contains(&index)
         || house.ai_unit_choices().get(UnitChoiceKind::Unit) == index
     {
         return false;

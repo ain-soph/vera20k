@@ -1352,6 +1352,33 @@ pub(crate) fn plan_with_roster(
             plan.naval_first = false;
         }
     }
+    // Advertise the first amphibious tank only when there is a factory,
+    // a surface target and enough money for the unlock and the tank.
+    // The chooser checks prerequisites again before starting production.
+    if tuning.next_gen && !situation.land_reach && !situation.wants_mcv
+        && !needs_cover && !situation.income_inactive && factories.war_factories > 0
+        && !matches!(situation.approach, Approach::Defend | Approach::LastStand)
+        && situation.enemy_static.value > 0
+        && let (Some(center), Some(robot)) = (rules.object("GAROBO"), rules.object("ROBO"))
+        && center.powers_unit.as_deref().is_some_and(|id| id.eq_ignore_ascii_case("ROBO"))
+        && let Some(index) = rules.type_array_index(crate::rules::object_type::ObjectCategory::Vehicle, "ROBO")
+        && !view.own.iter().any(|u| sim.interner().resolve(u.type_id) == "ROBO")
+    {
+        let ready = can_build_obj(robot);
+        let cost = |ty| cost_of(sim.interner(), sim.houses(), owner, ty, rules);
+        let extra = if ready { situation.building_reserve } else { cost(center) };
+        if (ready || can_build_obj(center)) && money >= cost(robot).saturating_add(extra) {
+            plan.unit.retain(|&id| id != index);
+            if ready {
+                plan.unit.insert(0, index);
+                plan.lead[0] = 1;
+                plan.near[0] = 0;
+                plan.naval_first = false;
+            } else {
+                plan.unit.push(index);
+            }
+        }
+    }
     (plan, notes)
 }
 
