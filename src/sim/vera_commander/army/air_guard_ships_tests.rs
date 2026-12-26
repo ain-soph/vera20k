@@ -556,6 +556,7 @@ fn barrage_waits_for_the_other_approach_and_launches_together() {
             &mut group,
             &mut vec![],
             &[],
+            Some((60, 40)),
         );
         assert!(group.is_empty());
     };
@@ -575,6 +576,17 @@ fn barrage_waits_for_the_other_approach_and_launches_together() {
     view.own[1].cell = plan.sites[&11];
     view.frame += 30;
     step(&view, &mut state);
-    assert_eq!(state.barrage.unwrap().fired, Some(view.frame));
+    assert_eq!(state.barrage.as_ref().unwrap().fired, Some(view.frame));
+    view.frame += 900;
+    state.mode = crate::sim::vera_commander::army::Mode::Retreat;
+    step(&view, &mut state);
+    assert!([10, 11].iter().all(|id| state.orders[id].target == 70));
+    let buildings = std::mem::take(&mut view.seen);
+    view.frame += 90;
+    step(&view, &mut state);
+    assert!([10, 11].iter().all(|id| state.orders[id].kind == crate::sim::vera_commander::army::MOVE));
+    view.seen = vec![buildings[0].clone()];
+    view.frame += 90;
+    step(&view, &mut state);
     assert!([10, 11].iter().all(|id| state.orders[id].target == 70));
 }

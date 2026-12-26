@@ -87,6 +87,7 @@ pub(super) fn coordinate(
     main: &mut Vec<&Own>,
     naval: &mut Vec<&Own>,
     jets: &[&Own],
+    last_base: Option<Cell>,
 ) {
     let frame = view.frame;
     // Keep released bombers on their building until it falls or stops
@@ -95,11 +96,16 @@ pub(super) fn coordinate(
         if sim.interner().resolve(u.type_id) != "ZEP" || orders.held(u.id) {
             return true;
         }
-        let Some(target) = state.orders.get(&u.id).filter(|o| o.kind == ATTACK)
+        let Some(target) = state
+            .orders
+            .get(&u.id)
+            .filter(|o| o.kind == ATTACK)
             .and_then(|o| view.contact(o.target))
             .filter(|e| e.kind.building() && !e.invulnerable)
-        else {return true;};
-        orders.attack(state,&[*u],target);
+        else {
+            return true;
+        };
+        orders.attack(state, &[*u], target);
         orders.hold(u.id);
         false
     });
@@ -142,6 +148,13 @@ pub(super) fn coordinate(
         })
     else {
         state.barrage = None;
+        if let Some(base) = last_base {
+            for &u in units.iter().filter(|u| bomber(u)) {
+                orders.move_to_exact(state, u, base);
+                orders.hold(u.id);
+            }
+            main.retain(|u| !orders.held(u.id));
+        }
         return;
     };
     let goal = target.cell;
@@ -157,9 +170,12 @@ pub(super) fn coordinate(
     let cover = aa.iter().map(|(e, g)| g.value(e.hp)).sum::<i64>();
     if needed(cover) == 1 {
         for &u in units.iter().filter(|u| bomber(u)) {
-            if profiles.get(u.type_id).zip(profiles.get(target.type_id))
-                .is_some_and(|(g,t)| g.rate_vs(t)>0) {
-                orders.attack(state,&[u],target);
+            if profiles
+                .get(u.type_id)
+                .zip(profiles.get(target.type_id))
+                .is_some_and(|(g, t)| g.rate_vs(t) > 0)
+            {
+                orders.attack(state, &[u], target);
                 orders.hold(u.id);
             }
         }
@@ -167,7 +183,9 @@ pub(super) fn coordinate(
         state.barrage = None;
         return;
     }
-    if frame < state.barrage_retry {return;}
+    if frame < state.barrage_retry {
+        return;
+    }
     let mut plan = state
         .barrage
         .take()
@@ -275,7 +293,8 @@ pub(super) fn coordinate(
                 true
             }
         });
-        plan.sites.retain(|id, _| positions.iter().any(|(u, _)| u.id == *id));
+        plan.sites
+            .retain(|id, _| positions.iter().any(|(u, _)| u.id == *id));
         plan.fired = Some(frame);
     }
     for (u, pos) in positions {
