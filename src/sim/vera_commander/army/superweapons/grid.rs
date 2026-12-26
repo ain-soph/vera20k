@@ -19,12 +19,16 @@ pub(super) fn gather(
     warp: bool,
 ) -> bool {
     let kind = if warp { WARP } else { SHIELD };
+    if warp && state.mode == Mode::Retreat {
+        return false;
+    }
     let saved = |u: &Own| state.orders.get(&u.id).filter(|o| o.kind == kind).copied();
     let mut tanks: Vec<_> = main
         .iter()
         .copied()
         .filter(|u| {
             u.kind == Kind::Vehicle
+                && (!warp || !out_with_attack(state, u.id))
                 && !u.docked
                 && !u.deployed
                 && !u.deploy_transitioning
@@ -52,7 +56,7 @@ pub(super) fn gather(
     let danger = |cell| {
         view.contacts().any(|e| {
             profiles.get(e.type_id).is_some_and(|p| {
-                p.ground_range > 0 && distance_sq(cell, e.cell) <= (p.ground_range + 1).pow(2)
+                p.ground_range > 0 && distance_sq(cell, e.cell) <= p.ground_range.saturating_add(1).saturating_pow(2)
             })
         })
     };
@@ -120,6 +124,7 @@ pub(super) fn gather(
             180
         }
     {
+        state.orders.retain(|_, o| o.kind != kind);
         return false;
     }
     tanks.retain(|u| {
@@ -191,12 +196,15 @@ pub(super) fn gather(
         || (hot
             && present
                 .iter()
-                .any(|u| profiles.get(u.type_id).is_some_and(|p| u.hp * 2 < p.hp)))
+                .any(|u| profiles.get(u.type_id).is_some_and(|p| i64::from(u.hp) * 2 < i64::from(p.hp))))
     {
         return false;
     }
     for (u, c) in moves {
-        if previous.is_none() || !matches!(u.mission, Some(MissionType::Move)) {
+        let going_to_slot = u.mission == Some(MissionType::Move)
+            && sim.entities().get(u.id).and_then(|e| e.navigation.nav_com())
+                == Some(crate::sim::components::NavTargetRef::cell(c.0, c.1));
+        if !going_to_slot {
             orders.push([Command::Move {
                 entity_id: u.id,
                 target_rx: c.0,
@@ -277,6 +285,8 @@ fn spread_armor_takes_eight_unique_slots_and_waits_only_briefly() {
     assert_eq!(cells.len(), 8);
     assert!(cells.iter().all(|&c| inside(c, (23, 23))));
     view.frame += 180;
+    view.own[0].mission = Some(MissionType::Move);
+    state.orders.remove(&view.own[0].id);
     let mut orders = Orders::new(view.owner, view.frame.into(), view.frame);
     assert!(gather(
         &sim,
@@ -287,6 +297,21 @@ fn spread_armor_takes_eight_unique_slots_and_waits_only_briefly() {
         &view.army().collect::<Vec<_>>(),
         true
     ));
+    assert!(orders.groups().iter().flatten().any(|e| matches!(
+        e.payload, Command::Move { entity_id: 1, .. }
+    )));
+    state.mode = Mode::Retreat;
+    let mut withdrawing = Orders::new(view.owner, 281, 281);
+    assert!(!gather(&sim, &view, &profiles, &mut state, &mut withdrawing,
+        &view.army().collect::<Vec<_>>(), true));
+    assert!(withdrawing.into_groups().is_empty());
+    state.mode = Mode::Advance;
+    state.wave.push(1);
+    let mut active = Orders::new(view.owner, 282, 282);
+    gather(&sim, &view, &profiles, &mut state, &mut active,
+        &view.army().collect::<Vec<_>>(), true);
+    assert!(!active.held(1));
+    state.wave.clear();
     view.frame = 950;
     let mut orders = Orders::new(view.owner, view.frame.into(), view.frame);
     assert!(!gather(
@@ -298,7 +323,7 @@ fn spread_armor_takes_eight_unique_slots_and_waits_only_briefly() {
         &view.army().collect::<Vec<_>>(),
         true
     ));
-    state.orders.clear();
+    assert!(!state.orders.values().any(|o| o.kind == WARP));
     assert!(!gather(
         &sim,
         &view,

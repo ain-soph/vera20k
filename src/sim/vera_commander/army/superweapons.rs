@@ -74,15 +74,25 @@ pub(super) fn manage_superweapons(
 }
 
 /// Start buying the strike group while the sphere is charging.
-pub(crate) fn sphere_eta(sim:&Simulation, rules:&RuleSet, owner:InternedId) -> Option<i32> {
-    let supers=sim.super_weapons().get(&owner)?;
-    let frame=sim.session().binary_frame() as i32;
-    rules.super_weapon_order.iter().filter_map(|name|{
-        let ty=rules.super_weapon(name)?;
-        if ty.kind != SuperWeaponKind::ChronoSphere || ty.use_charge_drain || (rules.ares_form() && ty.money_amount!=0) {return None;}
-        let instance=supers.get(&sim.interner().get(name)?)?;
-        (instance.is_active() && !instance.is_suspended()).then(|| instance.charge_remaining(frame).max(0))
-    }).min()
+pub(crate) fn sphere_eta(sim: &Simulation, rules: &RuleSet, owner: InternedId) -> Option<i32> {
+    let supers = sim.super_weapons().get(&owner)?;
+    let frame = sim.session().binary_frame() as i32;
+    rules
+        .super_weapon_order
+        .iter()
+        .filter_map(|name| {
+            let ty = rules.super_weapon(name)?;
+            if ty.kind != SuperWeaponKind::ChronoSphere
+                || ty.use_charge_drain
+                || (rules.ares_form() && ty.money_amount != 0)
+            {
+                return None;
+            }
+            let instance = supers.get(&sim.interner().get(name)?)?;
+            (instance.is_active() && !instance.is_suspended())
+                .then(|| instance.charge_remaining(frame).max(0))
+        })
+        .min()
 }
 
 /// Finds a ready, launchable superweapon of `kind` owned by `view.owner`.
@@ -308,12 +318,19 @@ fn try_chronosphere(
             && sphere_eta(sim,rules,view.owner).is_some_and(|eta| eta<=450)
             && state.mode != Mode::Retreat
         {
-            let waiting: Vec<_> = main.iter().copied().filter(|u| !state.wave.contains(&u.id)
-                && distance_sq(u.cell,view.base_center)<=32*32).collect();
+            let waiting: Vec<_> = main.iter().copied().filter(|u| {
+                !out_with_attack(state, u.id) && !orders.held(u.id)
+                    && distance_sq(u.cell, view.base_center) <= 32 * 32
+            }).collect();
             if !grid::gather(sim,view,profiles,state,orders,&waiting,true)
                 && let Some((_,ids,_))=find_friendly_chrono_cluster(view,profiles,&waiting,sim.interner().get("SREF"))
                 && ids.len()==9 {
-                for id in ids { orders.hold(id); }
+                for id in ids {
+                    if view.unit(id).is_some_and(|u| u.mission == Some(MissionType::Move)) {
+                        orders.push([Command::Stop { entity_id: id }]);
+                    }
+                    orders.hold(id);
+                }
             }
         }
         return Vec::new();
@@ -336,7 +353,12 @@ fn try_chronosphere(
     }
 
     // Priority 2: Chrono-drop a friendly vehicle cluster onto an enemy backdoor.
-    let available: Vec<_> = main.iter().copied().filter(|u| !orders.held(u.id)).collect();
+    if tuning.next_gen && state.mode == Mode::Retreat {
+        return Vec::new();
+    }
+    let available: Vec<_> = main.iter().copied()
+        .filter(|u| !orders.held(u.id) && !out_with_attack(state, u.id))
+        .collect();
     let main = if tuning.next_gen { &available[..] } else { main };
     if tuning.next_gen && !enemy_buildings.is_empty()
         && grid::gather(sim, view, profiles, state, orders, main, true)
