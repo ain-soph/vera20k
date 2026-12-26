@@ -33,6 +33,7 @@ struct Crossing<'a> {
     sim: &'a Simulation,
     profiles: &'a Profiles,
     dangers: Dangers,
+    grouped: Vec<((u16, u16), i32)>,
     home: (u16, u16),
     flank: bool,
     bases: Vec<(u16, u16)>,
@@ -40,6 +41,9 @@ struct Crossing<'a> {
 
 impl Crossing<'_> {
     fn exposed(&self, at: (u16, u16)) -> bool {
+        if self.grouped.iter().any(|&(cell, radius_sq)| distance_sq(at, cell) <= radius_sq) {
+            return true;
+        }
         self.dangers.threats.iter().any(|e| {
             self.profiles.get(e.type_id).is_some_and(|p| {
                 let reach = if e.cargo.is_empty() {
@@ -148,6 +152,14 @@ pub(super) fn ferry(
     let crossing = (tuning.next_gen && !transports.is_empty()).then(||Crossing{
         sim,profiles,dangers:Dangers::new(view,memory,profiles,&state.repulses),home:view.base_center,flank,
         bases: buildings.iter().map(|b| b.1).collect(),
+        // Strategic sightings omit other members of a formation. Their
+        // individual weapons can still cover the beach.
+        grouped: view.formation_members().filter_map(|enemy| {
+            let p = profiles.get(enemy.type_id)?;
+            let reach = if enemy.cargo.is_empty() { p.ground_range } else { p.ground_range.max(7) };
+            (enemy.kind.fights() && !p.airport_bound && reach > 0)
+                .then_some((enemy.cell, (reach.min(64) + 3).pow(2)))
+        }).collect(),
     });
     let safety = crossing.as_ref();
     let over_water: &[(u64, (u16, u16), InternedId)] =
@@ -183,6 +195,12 @@ pub(super) fn ferry(
             // (`FinishCrossings=`): the land army reaches the enemy now (a
             // bridge was mended behind them), but their passengers are out
             // on the water.
+            finish_trips(view, state, orders, frame, safety);
+            return Vec::new();
+        }
+        if safety.is_some() && state.trips.iter().any(|t| t.leg == Leg::Returning) {
+            state.landing = None;
+            state.landing_target = None;
             finish_trips(view, state, orders, frame, safety);
             return Vec::new();
         }
@@ -259,7 +277,8 @@ pub(super) fn ferry(
         }
     }
     let Some(landing) = state.landing else {
-        if tuning.finish_crossings && !state.trips.is_empty() {
+        let returning = safety.is_some() && state.trips.iter().any(|t| t.leg == Leg::Returning);
+        if (tuning.finish_crossings || returning) && !state.trips.is_empty() {
             finish_trips(view, state, orders, frame, safety);
         }
         return Vec::new();

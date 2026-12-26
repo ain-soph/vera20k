@@ -1756,7 +1756,7 @@ fn multi_tactics_spy_falls_back_to_unguarded_target_when_top_target_has_dog() {
          [MakeupKit]\nDamage=1\nROF=100\nRange=-2\nWarhead=AP\nProjectile=SHELL\n\
          [Pistols]\nDamage=50\nROF=20\nRange=5\nWarhead=AP\nProjectile=SHELL\n\
          [SHELL]\nAG=yes\n\
-         [InfantryTypes]\n0=SPY\n1=DOG\n\
+         [VehicleTypes]\n0=CAR\n[CAR]\nCrusher=yes\nStrength=300\nPrimary=Pistols\n         [InfantryTypes]\n0=SPY\n1=DOG\n\
          [SPY]\nStrength=100\nCost=1000\nSpeed=4\nAgent=yes\nInfiltrate=yes\nCanDisguise=yes\nPermaDisguise=yes\nPrimary=MakeupKit\n\
          [DOG]\nStrength=100\nCost=200\nSpeed=8\nDetectDisguise=yes\nPrimary=Pistols\n\
          [BuildingTypes]\n0=GAPOWR\n1=GAREFN\n\
@@ -1828,6 +1828,26 @@ fn multi_tactics_spy_falls_back_to_unguarded_target_when_top_target_has_dog() {
         )),
         "Spy must fall back to unguarded Spyable refinery when top Power Plant has a dog"
     );
+    let mut adaptive=tuning.clone();
+    adaptive.next_gen=true;
+    // A detector eight cells from the objective blocks the last leg.
+    view.seen[0].cell = (33, 10);
+    state.orders.clear();
+    let mut orders = Orders::new(view.owner, 550, 550);
+    tactics::manage_spies(&sim, &rules, &view, &Memory::default(), &profiles, &adaptive,
+        &mut state, &mut orders, &buildings, &mut Vec::new());
+    assert!(orders.groups().iter().flatten().any(|env| matches!(
+        env.payload, Command::CaptureBuilding { engineer_id: 10, target_building_id: 301 }
+    )));
+    view.seen[0].cell=(17,16);
+    view.seen.push(Seen{id:202,kind:Kind::Vehicle,cell:(11,25),type_id:sim.interner().get("CAR").unwrap(),..view.seen[0].clone()});
+    let mut orders=Orders::new(view.owner,600,600);
+    tactics::manage_spies(&sim,&rules,&view,&Memory::default(),&profiles,&adaptive,&mut state,&mut orders,
+        &[(301,(33,20),refn_ty)],&mut Vec::new());
+    assert!(orders.groups().iter().flatten().any(|env|matches!(env.payload,
+        Command::Move{entity_id:10,target_rx:x,target_ry:y}
+        if distance_to_way_sq((11,25),(8,20),(x,y))>=9 && distance_sq((17,16),(x,y))>36)));
+
 }
 
 #[test]
@@ -5249,6 +5269,29 @@ fn ferry_aborts_an_exposed_landing_and_selects_another_beach() {
     let at=state.landing.unwrap();
     assert!(distance_sq(at,(44,30))>13*13);
     assert!((40..=41).contains(&at.0));
+}
+
+#[test]
+fn a_grouped_gun_aborts_the_landing_and_the_passengers_return_home() {
+    let mut f = FerryField::new();
+    let mut state = f.crossing();
+    let tuning = BrainTuning { next_gen: true, finish_crossings: false, ..Default::default() };
+    f.view.own[0].cell = (42, 30);
+    let gun = Seen {
+        id: 80, owner: f.view.enemies[0], type_id: f.sim.interner().get("GUNNER").unwrap(),
+        kind: Kind::Vehicle, cell: (47, 47), hp: 300, on_bridge: false,
+        cargo: vec![], invulnerable: false,
+    };
+    f.view.add_grouped_contact(Seen { id: 81, cell: (44, 30), ..gun.clone() });
+    f.view.seen.push(gun);
+    let shore = [(50, (52, 30), f.refinery)];
+    let commands = f.think(&tuning, &mut state, &shore);
+    assert!(commands.iter().all(|c| !matches!(c, Command::UnloadPassengers { .. })));
+    assert_eq!(state.trips[0].leg, Leg::Returning);
+    f.view.own[0].cell = state.rally;
+    f.view.frame += 60;
+    let home = f.think(&tuning, &mut state, &[]);
+    assert!(home.iter().any(|c| matches!(c, Command::UnloadPassengers { transport_id: 10 })));
 }
 
 #[test]

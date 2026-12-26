@@ -1209,7 +1209,7 @@ fn think_with_cache(
         .land
         .as_ref()
         .map_or(state.army.land_reach.unwrap_or(true), army::reach::LandReach::open);
-    let flank_lift = tuning.next_gen && tuning.multi_tactics && land_reach
+    let flank_lift = tuning.next_gen && !tuning.turtle && tuning.multi_tactics && land_reach
         && factories.naval_yards > 0 && state.army.naval_reach == Some(true)
         && transports == 0 && view.army().filter(|u|matches!(u.kind,model::Kind::Infantry|model::Kind::Vehicle))
             .take(16).count() >= 16;
