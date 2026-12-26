@@ -559,13 +559,56 @@ fn building_overlaps_3x3(
     bx <= cx + 1 && bx + fw - 1 >= cx - 1 && by <= cy + 1 && by + fh - 1 >= cy - 1
 }
 
+/// The occupants do not change between candidate landing cells. Keep
+/// building footprints as rectangles and index mobile blockers by cell.
+struct LandingObstacles {
+    cells: BTreeSet<(u16, u16)>,
+    buildings: BTreeSet<((u16, u16), InternedId)>,
+}
+
+impl LandingObstacles {
+    fn read(sim: &Simulation, rules: &RuleSet, view: &View, memory: &Memory, crush: bool) -> Self {
+        let mut cells = BTreeSet::new();
+        let mut buildings = BTreeSet::new();
+        for b in memory.objects.values().filter(|b| b.building) {
+            buildings.insert((b.cell, b.type_id));
+        }
+        for unit in &view.own {
+            if unit.kind.building() {
+                buildings.insert((unit.cell, unit.type_id));
+            } else {
+                cells.insert(unit.cell);
+            }
+        }
+        for unit in &view.allies {
+            if unit.category == EntityCategory::Structure {
+                buildings.insert((unit.cell, unit.type_id));
+            } else {
+                cells.insert(unit.cell);
+            }
+        }
+        for e in view.contacts() {
+            if e.kind.building() {
+                buildings.insert((e.cell, e.type_id));
+            } else if !crush || e.invulnerable || e.on_bridge || e.hp <= 0
+                || !matches!(e.kind, Kind::Infantry | Kind::Vehicle | Kind::Harvester
+                    | Kind::Engineer | Kind::Mcv)
+                || sim.interner().object_type(e.type_id, rules)
+                    .is_none_or(|ty| ty.considered_aircraft || ty.jumpjet || ty.naval)
+            {
+                cells.insert(e.cell);
+            }
+        }
+        Self { cells, buildings }
+    }
+}
+
 fn is_clear_land_3x3(
     sim: &Simulation,
     rules: &RuleSet,
     view: &View,
-    memory: &Memory,
+    obstacles: &LandingObstacles,
     center: (u16, u16),
-    crush: bool,
 ) -> bool {
     let Some(land_map) = sim
         .zone_grid()
@@ -585,55 +628,15 @@ fn is_clear_land_3x3(
             if (w > 0 && ux >= w) || (h > 0 && uy >= h) {
                 return false;
             }
-            if land_map.zone_at(ux, uy, MovementLayer::Ground) == ZONE_INVALID {
+            if obstacles.cells.contains(&(ux, uy))
+                || land_map.zone_at(ux, uy, MovementLayer::Ground) == ZONE_INVALID
+            {
                 return false;
             }
         }
     }
-    // Exclude known structures, friendly units and unsafe occupants.
-    if memory
-        .objects
-        .values()
-        .any(|o| o.building && building_overlaps_3x3(sim, rules, o.cell, o.type_id, center))
-    {
-        return false;
-    }
-    if view.own.iter().any(|u| {
-        if u.kind.building() {
-            building_overlaps_3x3(sim, rules, u.cell, u.type_id, center)
-        } else {
-            (i32::from(u.cell.0) - cx).abs() <= 1 && (i32::from(u.cell.1) - cy).abs() <= 1
-        }
-    }) {
-        return false;
-    }
-    if view.allies.iter().any(|a| {
-        if a.category == EntityCategory::Structure {
-            building_overlaps_3x3(sim, rules, a.cell, a.type_id, center)
-        } else {
-            (i32::from(a.cell.0) - cx).abs() <= 1 && (i32::from(a.cell.1) - cy).abs() <= 1
-        }
-    }) {
-        return false;
-    }
-    !view.contacts().any(|e| {
-        if e.kind.building() {
-            building_overlaps_3x3(sim, rules, e.cell, e.type_id, center)
-        } else {
-            (i32::from(e.cell.0) - cx).abs() <= 1
-                && (i32::from(e.cell.1) - cy).abs() <= 1
-                && (!crush
-                    || e.invulnerable
-                    || e.on_bridge
-                    || !matches!(
-                        e.kind,
-                        Kind::Infantry
-                            | Kind::Vehicle
-                            | Kind::Harvester
-                            | Kind::Engineer
-                            | Kind::Mcv
-                    ))
-        }
+    !obstacles.buildings.iter().any(|&(cell, id)| {
+        building_overlaps_3x3(sim, rules, cell, id, center)
     })
 }
 
@@ -646,13 +649,13 @@ fn destination_score(priority: i64, defense: i64, quality: i64) -> i64 {
 /// Only the occupied source offsets land a vehicle. A victim in an empty
 /// corner of the square contributes nothing. Count return fire per arrival.
 fn landing_score(
-    view: &View,
+    contacts: &[&Seen],
     profiles: &Profiles,
     center: (u16, u16),
     offsets: &[(i32, i32)],
 ) -> i64 {
     let mut score = 0;
-    for e in view.contacts() {
+    for &e in contacts {
         let Some(p) = profiles.get(e.type_id) else {
             continue;
         };
@@ -670,7 +673,7 @@ fn landing_score(
             score += i64::from(p.cost.max(0));
         } else if p.ground_range > 0 {
             for &(x, y) in offsets {
-                if (x - dx).pow(2) + (y - dy).pow(2) <= (p.ground_range + 1).pow(2) {
+                if (x - dx).pow(2) + (y - dy).pow(2) <= p.ground_range.saturating_add(1).saturating_pow(2) {
                     score -= i64::from(p.cost.clamp(100, 3000)) / 12;
                 }
             }
@@ -696,6 +699,7 @@ fn find_chrono_landing(
     offsets: &[(i32, i32)],
 ) -> Option<(u64, (u16, u16), (u16, u16))> {
     let mut best: Option<(i64, u64, (u16, u16), (u16, u16))> = None;
+    let obstacles = LandingObstacles::read(sim, rules, view, memory, tuning.next_gen && !rules.ares());
     for &(id, cell, type_id) in enemy_buildings {
         let Some(ty) = sim.interner().object_type(type_id, rules) else {
             continue;
@@ -728,6 +732,13 @@ fn find_chrono_landing(
         }
         // Look for a clear 3x3 land patch 4..=7 cells away.
         let mut landing = None;
+        // A ring reaches seven cells on each axis. The score looks another
+        // 32 cells out, so a 56-cell search covers even the opposite corners.
+        let contacts = if tuning.next_gen {
+            view.nearby(std::iter::once((cell, 56)), |_| true)
+        } else {
+            Vec::new()
+        };
         let mut quality = i64::MIN;
         'ring: for r in 4..=7i32 {
             for dy in -r..=r {
@@ -740,14 +751,13 @@ fn find_chrono_landing(
                         continue;
                     }
                     let cand = (x as u16, y as u16);
-                    let crush = tuning.next_gen && !rules.ares();
                     let score = if tuning.next_gen {
-                        landing_score(view, profiles, cand, offsets)
+                        landing_score(&contacts, profiles, cand, offsets)
                             - i64::from((dx * dx + dy * dy).saturating_sub(49)) * 4
                     } else {
                         0
                     };
-                    if score > quality && is_clear_land_3x3(sim, rules, view, memory, cand, crush) {
+                    if score > quality && is_clear_land_3x3(sim, rules, view, &obstacles, cand) {
                         quality = score;
                         landing = Some(cand);
                         if !tuning.next_gen {
@@ -793,7 +803,8 @@ pub(super) fn is_clear_land_3x3_for_test(
     memory: &Memory,
     center: (u16, u16),
 ) -> bool {
-    is_clear_land_3x3(sim, rules, view, memory, center, false)
+    let obstacles = LandingObstacles::read(sim, rules, view, memory, false);
+    is_clear_land_3x3(sim, rules, view, &obstacles, center)
 }
 
 #[cfg(all(test, tests_sim_commander))]
@@ -846,19 +857,30 @@ fn warp_values_only_enemies_under_actual_tank_offsets() {
             invulnerable: false,
         });
     }
-    let allowed =
-        |view: &View| is_clear_land_3x3(&sim, &rules, view, &Memory::default(), (20, 20), true);
+    let allowed = |view: &View| {
+        let obstacles = LandingObstacles::read(&sim, &rules, view, &Memory::default(), true);
+        is_clear_land_3x3(&sim, &rules, view, &obstacles, (20, 20))
+    };
+    let contacts = view.nearby(std::iter::once(((20, 20), 56)), |_| true);
     assert!(allowed(&view));
-    assert_eq!(landing_score(&view, &profiles, (20, 20), &[(0, 0)]), 900);
-    assert_eq!(landing_score(&view, &profiles, (20, 20), &[(1, 0)]), 200);
+    assert_eq!(landing_score(&contacts, &profiles, (20, 20), &[(0, 0)]), 900);
+    assert_eq!(landing_score(&contacts, &profiles, (20, 20), &[(1, 0)]), 200);
     assert_eq!(
-        landing_score(&view, &profiles, (20, 20), &[(0, 0), (1, 0)]),
+        landing_score(&contacts, &profiles, (20, 20), &[(0, 0), (1, 0)]),
         1100
     );
     let yard = destination_score(400, 0, 0);
-    let ore = destination_score(385, 0, landing_score(&view, &profiles, (20, 20), &[(0, 0)]));
+    let ore = destination_score(385, 0, landing_score(&contacts, &profiles, (20, 20), &[(0, 0)]));
     assert!(ore > yard);
     assert!(destination_score(385, 0, -500) < yard);
     view.seen[0].invulnerable = true;
     assert!(!allowed(&view));
+    view.seen[0].invulnerable = false;
+    view.seen[0].on_bridge = true;
+    assert!(!allowed(&view));
+    view.seen[0].on_bridge = false;
+    view.seen[0].kind = Kind::Air;
+    assert!(!allowed(&view));
+    view.seen[0].cell = (22, 20);
+    assert!(allowed(&view));
 }
