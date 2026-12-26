@@ -1134,7 +1134,10 @@ pub(super) fn lead_navy(
         }
     }
     match best {
-        Some((_, id, water)) if force.value >= i64::from(tuning.min_attack_value) / 2 => {
+        Some((_, id, water)) if force.value >= i64::from(tuning.min_attack_value) / 2
+            || (tuning.next_gen && view.contact(id).is_some_and(|e| !e.invulnerable)
+                && formation::exposed_remnant(sim, memory, profiles, id, view.frame)
+                && enemy_near(memory, profiles, water, tuning.guard_radius, true).value == 0) => {
             if state.naval_target != Some(id) {
                 log.push(format!(
                     "navy {} ({} ships) attacks {} from {:?}",
