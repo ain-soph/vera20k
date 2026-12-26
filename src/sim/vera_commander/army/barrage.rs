@@ -248,6 +248,16 @@ pub(super) fn coordinate(
             && (guns < 2 || armed >= 2 || close || jet_support || age >= 450))
             || (armed >= 2 && (bombers == 0) && (armed == guns || age >= 180)))
     {
+        // Leave late arrivals out of the released wave. They must not
+        // fly alone through the defenses on a subsequent think either.
+        positions.retain(|(u, pos)| {
+            if bomber(u) && distance_sq(u.cell, *pos) > 25 {
+                plan.sites.remove(&u.id);
+                false
+            } else {
+                true
+            }
+        });
         plan.fired = Some(frame);
     }
     for (u, pos) in positions {
