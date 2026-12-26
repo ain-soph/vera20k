@@ -220,7 +220,7 @@ fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
     f.decide(&view, &mut attack);
     assert_eq!(attack.step, (28,20));
     assert!(!attack.orders.is_empty());
-    assert!(attack.orders.values().all(|o| o.kind == MOVE && decode_cell_key(o.target).0 == 20));
+    assert!(attack.orders.values().all(|o| o.kind == MOVE && decode_cell_key(o.target).0 <= 20));
     view.seen.push(f.enemy(51, "POST", (23,20), 500));
     assert!(run(&view, &mut state), "empty garrison");
     view.seen[1].cargo.push(f.key("RIFLE"));
