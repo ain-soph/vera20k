@@ -23,9 +23,11 @@ pub(super) fn regroup(
     }
     let ground = group.iter().any(|u| !u.airborne);
     let air = group.iter().any(|u| u.airborne);
+    // A strategic report may be well behind the front of its group.
+    let radius = group.iter().map(|unit| isqrt(distance_sq(center, unit.cell)))
+        .chain([isqrt(distance_sq(center, state.step)), 6]).max().unwrap_or(6);
     let guns: Vec<_> = view
-        .seen
-        .iter()
+        .contacts()
         .filter_map(|e| {
             let hull = profiles.get(e.type_id)?;
             let p = e
@@ -36,12 +38,17 @@ pub(super) fn regroup(
                 .unwrap_or(hull);
             let range =
                 (if ground { p.ground_range } else { 0 }).max(if air { p.air_range } else { 0 });
-            (range > 0).then_some((e.cell, range))
+            let reach = range.saturating_add(radius).saturating_add(3);
+            (range > 0 && distance_sq(center, e.cell) <= reach.saturating_mul(reach))
+                .then_some((e.cell, range))
         })
         .collect();
     let safe = |at, margin: i32| {
         guns.iter()
-            .all(|&(cell, r)| distance_sq(at, cell) > (r + margin).pow(2))
+            .all(|&(cell, r)| {
+                let reach = r.saturating_add(margin);
+                distance_sq(at, cell) > reach.saturating_mul(reach)
+            })
     };
     if safe(state.step, 1) || !safe(center, 1) || group.iter().any(|u| !safe(u.cell, 0)) {
         return false;

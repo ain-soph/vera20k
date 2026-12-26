@@ -189,7 +189,10 @@ fn shots(state: &ArmyState, id: u64) -> usize {
 
 #[test]
 fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
-    let f = Field::new();
+    let mut f = Field::new();
+    for x in [43, 24] {
+        f.sim.spawn_object("TANK", "Russians", x, 20, 0, &f.rules).unwrap();
+    }
     let units = (1..=12).map(|id| Own {
         cell: if id <= 6 { (20,12) } else { (20,28) }, ..f.tank(id)
     }).collect();
@@ -219,6 +222,21 @@ fn stretched_column_regroups_outside_tower_fire_with_a_deadline() {
     assert!(attack.orders.values().all(|o| o.kind == MOVE && decode_cell_key(o.target).0 == 20));
     view.seen[0].cell = (24,20);
     assert!(!run(&view,&mut state));
+
+    // Only the far tank is a strategic objective. The nearer one covers
+    // the assembly point and must prevent the stop order in either mode.
+    let mut index = crate::sim::vera_commander::view::FrameWorldIndex::default();
+    for grouped in [false, true] {
+        index.rebuild(&f.sim, &f.rules, &f.profiles, grouped);
+        let survey = View::read_with_index(
+            &f.sim, &f.rules, &f.profiles, view.owner, false, false, &index,
+        ).unwrap();
+        assert_eq!(survey.seen.len(), if grouped { 1 } else { 2 });
+        view.seen = vec![f.enemy(50, "TOWER", (29, 20), 500)];
+        view.seen.extend(survey.seen);
+        view.formation = survey.formation;
+        assert!(!run(&view, &mut state));
+    }
 }
 
 #[test]
