@@ -1112,6 +1112,14 @@ pub(super) fn exposed_remnant(memory: &Memory, profiles: &Profiles, id: u64, fra
     if frame < 18_000 || site.lost || !site.building || frame.saturating_sub(site.seen) > 90 {
         return false;
     }
+    // A first glimpse of a distant outpost says little about the house.
+    // Require evidence of building losses and a survey around the target.
+    if memory.destroyed <= memory.destroyed_units
+        || [(-8, 0), (8, 0), (0, -8), (0, 8)].iter().filter(|&&(dx, dy)| {
+            let at = (site.cell.0.saturating_add_signed(dx), site.cell.1.saturating_add_signed(dy));
+            frame.saturating_sub(memory.seen_frame(at)) <= 1800
+        }).count() < 2
+    { return false; }
     let mut remaining = 0;
     for b in memory.objects.values().filter(|b| b.owner == site.owner && b.building && !b.lost) {
         let Some(p) = profiles.get(b.type_id) else { return false };
