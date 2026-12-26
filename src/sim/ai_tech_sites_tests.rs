@@ -20,7 +20,11 @@ fn tech_rules_with_mobile_base(mobile: bool) -> RuleSet {
          [Countries]\n0=Americans\n1=Russians\n\
          [Americans]\nSide=GDI\n[Russians]\nSide=Nod\n\
          [InfantryTypes]\n[AircraftTypes]\n[VehicleTypes]\n\
-         [BuildingTypes]\n0=YARD\n1=REFN\n2=WEAP\n3=LAB\n4=REACTOR\n5=POWR\n6=PILL\n7=DEPOT\n8=WALL\n9=CLON\n10=BARR\n11=VAULT\n12=AIRPORT\n13=AA\n[AA]\nStrength=500\nIsBaseDefense=yes\nAntiAirValue=10\n[AIRPORT]\nStrength=500\nNeedsEngineer=yes\nSuperWeapon=ParaDropSpecial\nBaseNormal=yes\n\
+         [BuildingTypes]\n0=YARD\n1=REFN\n2=WEAP\n3=LAB\n4=REACTOR\n5=POWR\n6=PILL\n7=DEPOT\n8=WALL\n9=CLON\n10=BARR\n11=VAULT\n12=AIRPORT\n13=AA\n14=SILO\n\
+         [SuperWeaponTypes]\n0=ParaDropSpecial\n1=NukeSpecial\n\
+         [ParaDropSpecial]\nType=ParaDrop\n[NukeSpecial]\nType=MultiMissile\n\
+         [SILO]\nStrength=500\nNeedsEngineer=yes\nSuperWeapon=NukeSpecial\nBaseNormal=yes\n\
+         [AA]\nStrength=500\nIsBaseDefense=yes\nAntiAirValue=10\n[AIRPORT]\nStrength=500\nNeedsEngineer=yes\nSuperWeapon=ParaDropSpecial\nBaseNormal=yes\n\
          [YARD]\nStrength=1000\nCost=3000\nOwner=Americans,Russians\nConstructionYard=yes\nFactory=BuildingType\nTechLevel=1\n\
          [REFN]\nStrength=1000\nCost=2000\nOwner=Americans,Russians\nRefinery=yes\nTechLevel=1\n\
          [WEAP]\nStrength=1000\nCost=2000\nOwner=Americans,Russians\nFactory=UnitType\nTechLevel=1\n\
@@ -332,6 +336,18 @@ fn keep(at: (i32, i32), size: (i32, i32)) -> Keep {
 }
 
 // ---------------------------------------------------------------- scenarios
+
+#[test]
+fn a_raid_at_the_lab_outweighs_room_for_walls_and_three_towers() {
+    let scene = Scene {
+        defenses: vec![(31, 23), (32, 22), (33, 24)],
+        raids: vec![(31, 23)],
+        ..plain_scene()
+    };
+    let exposed = score(&scene, (30, 22), (3, 3), true);
+    let sheltered = score(&scene, (30, 36), (3, 3), false);
+    assert!(sheltered > exposed);
+}
 
 #[test]
 fn vera_ai_puts_its_battle_lab_on_the_far_side_of_its_base_from_the_enemy() {
@@ -1671,6 +1687,14 @@ fn mobile_base_normal_provider_adds_a_tech_site_box() {
     // LAB is 3x3 with Adjacent=3: one cell at (12,10) yields x 6..=16,
     // y 4..=14 in the pack's (min_x, max_x, min_y, max_y) convention.
     assert!(boxes.contains(&(6, 16, 4, 14)), "{boxes:?}");
+}
+
+#[test]
+fn other_capturable_superweapons_do_not_get_airport_cover() {
+    let rules = tech_rules();
+    let silo = rules.object("SILO").unwrap();
+    assert!(silo.needs_engineer && silo.base_normal && silo.super_weapon.is_some());
+    assert!(!super::provides_paradrop(&rules, silo));
 }
 
 #[test]
