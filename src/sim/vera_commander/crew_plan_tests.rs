@@ -1050,6 +1050,27 @@ fn past_ten_no_repairer_boards_past_the_room() {
 }
 
 #[test]
+fn a_repair_seat_does_not_keep_a_guardian_gi_standing_under_fire() {
+    use crate::sim::command::Command;
+    let mut own = vec![("FV", 14, 14), ("GGI", 15, 14)];
+    own.extend((0..6).map(|x| ("HTNK", 13 + x, 20)));
+    let (rules, sim, owner, mut state, ids) =
+        home_arena_vs(&crew_rules(), &own, &[("HTNK", 18, 14)]);
+    state.army.crew_wait.insert(ids[0], 0);
+    let tuning = crate::rules::vera_ai::BrainTuning {
+        fill_carriers: true,
+        deploy_infantry: true,
+        crew_plan: true,
+        ..Default::default()
+    };
+    let (orders, next) = think_tuned(&rules, &sim, owner, &state, &tuning);
+    assert!(!next.army.boarding.contains_key(&ids[1]));
+    assert!(orders.iter().flatten().any(|order| {
+        matches!(order.payload, Command::ToggleInfantryDeploy { entity_id } if entity_id == ids[1])
+    }));
+}
+
+#[test]
 fn a_waiting_ifv_only_delays_deployment_for_eligible_crew() {
     use crate::sim::command::Command;
 
