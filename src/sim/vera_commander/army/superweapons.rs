@@ -587,10 +587,16 @@ impl LandingObstacles {
                 cells.insert(unit.cell);
             }
         }
+        let mut occupied = BTreeSet::new();
         for e in view.contacts() {
             if e.kind.building() {
                 buildings.insert((e.cell, e.type_id));
             } else if !crush || e.invulnerable || e.on_bridge || e.hp <= 0
+                // A warp removes only one occupant. The bridge layer also
+                // takes precedence over any unit standing underneath it.
+                || !occupied.insert(e.cell)
+                || sim.resolved_terrain().and_then(|terrain| terrain.cell(e.cell.0, e.cell.1))
+                    .is_some_and(|cell| cell.bridge_facts.has_structural_bridge())
                 || !matches!(e.kind, Kind::Infantry | Kind::Vehicle | Kind::Harvester
                     | Kind::Engineer | Kind::Mcv)
                 || sim.interner().object_type(e.type_id, rules)
@@ -840,6 +846,13 @@ fn warp_values_only_enemies_under_actual_tank_offsets() {
     sim.intern_rule_type_ids(&rules);
     sim.resolve_type_handles(&rules);
     let profiles = Profiles::new(sim.interner(), &rules);
+    let mut terrain = sim.resolved_terrain().unwrap().clone();
+    terrain.cell_mut_for_test(20, 19).unwrap().bridge_facts = crate::map::bridge_facts::BridgeCellFacts {
+        raw_flags: crate::map::bridge_facts::BRIDGE_FLAG_STRUCTURAL,
+        fixed_deck_level: Some(4),
+        ..Default::default()
+    };
+    sim.install_resolved_terrain_for_new_map(terrain);
     let mut view = super::tests::huts_view(500, vec![], vec![]);
     for (id, name, kind, x) in [
         (1, "TANK", Kind::Vehicle, 20),
@@ -873,6 +886,11 @@ fn warp_values_only_enemies_under_actual_tank_offsets() {
     let ore = destination_score(385, 0, landing_score(&contacts, &profiles, (20, 20), &[(0, 0)]));
     assert!(ore > yard);
     assert!(destination_score(385, 0, -500) < yard);
+    view.seen[1].cell = (20, 20);
+    assert!(!allowed(&view), "the second occupant survives");
+    view.seen[1].cell = (20, 19);
+    assert!(!allowed(&view), "a unit under the deck is not a landing victim");
+    view.seen[1].cell = (21, 20);
     view.seen[0].invulnerable = true;
     assert!(!allowed(&view));
     view.seen[0].invulnerable = false;
