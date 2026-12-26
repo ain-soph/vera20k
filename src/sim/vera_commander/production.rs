@@ -734,7 +734,7 @@ pub(crate) fn plan_with_roster(
         && !situation.income_inactive && !needs_cover && !situation.wants_mcv
         && !matches!(situation.approach, Approach::Defend | Approach::LastStand)
         && prism.is_some() && sim.session().game_options().super_weapons
-        && super::army::sphere_eta(sim, rules, owner).is_some_and(|eta| eta <= 450)
+        && super::army::sphere_eta(sim, rules, owner).is_some_and(|eta| (1..=450).contains(&eta))
         && view.army().filter(|u|Some(u.type_id)==prism).count()<9;
     let infantry_share = infantry_value * 100 / army.value.max(1);
     let siege_share = siege_value * 100 / army.value.max(1);

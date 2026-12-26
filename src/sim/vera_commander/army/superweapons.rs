@@ -89,8 +89,9 @@ pub(crate) fn sphere_eta(sim: &Simulation, rules: &RuleSet, owner: InternedId) -
                 return None;
             }
             let instance = supers.get(&sim.interner().get(name)?)?;
-            (instance.is_active() && !instance.is_suspended())
-                .then(|| instance.charge_remaining(frame).max(0))
+            (instance.is_active() && !instance.is_ready() && !instance.is_suspended())
+                .then(|| instance.charge_remaining(frame))
+                .filter(|&eta| eta > 0)
         })
         .min()
 }
@@ -325,13 +326,15 @@ fn try_chronosphere(
             if !grid::gather(sim,view,profiles,state,orders,&waiting,true)
                 && let Some((_,ids,_))=find_friendly_chrono_cluster(view,profiles,&waiting,sim.interner().get("SREF"))
                 && ids.len()==9 {
-                for id in ids {
+                for &id in &ids {
                     if view.unit(id).is_some_and(|u| u.mission == Some(MissionType::Move)) {
                         orders.push([Command::Stop { entity_id: id }]);
                     }
                     orders.hold(id);
                 }
+                return ids;
             }
+            return grid::assembling(&waiting, state, orders);
         }
         return Vec::new();
     };
@@ -363,7 +366,7 @@ fn try_chronosphere(
     if tuning.next_gen && !enemy_buildings.is_empty()
         && grid::gather(sim, view, profiles, state, orders, main, true)
     {
-        return Vec::new();
+        return grid::assembling(main, state, orders);
     }
     let Some((src, squad_ids, value)) = find_friendly_chrono_cluster(view, profiles, main, if tuning.next_gen { sim.interner().get("SREF") } else { None }) else {
         return Vec::new();

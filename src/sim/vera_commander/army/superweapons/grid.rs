@@ -9,6 +9,15 @@ pub(super) fn inside(a: Cell, b: Cell) -> bool {
     a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1
 }
 
+/// Only the warp assembly is absent from a new attack wave. Units under
+/// the Iron Curtain keep their existing wave.
+pub(super) fn assembling(main: &[&Own], state: &ArmyState, orders: &Orders<'_>) -> Vec<u64> {
+    main.iter().filter_map(|unit| {
+        (orders.held(unit.id) && state.orders.get(&unit.id).is_some_and(|o| o.kind == WARP))
+            .then_some(unit.id)
+    }).collect()
+}
+
 pub(super) fn gather(
     sim: &Simulation,
     view: &View,
@@ -106,13 +115,7 @@ pub(super) fn gather(
             })
     });
     let Some(center) = center else { return false };
-    if blocked(center) {
-        return false;
-    }
     let hot = danger(center);
-    if hot && warp {
-        return false;
-    }
     let start = previous.map_or(view.frame, |o| o.frame);
     let age = view.frame.saturating_sub(start);
     if age
@@ -125,6 +128,9 @@ pub(super) fn gather(
         }
     {
         state.orders.retain(|_, o| o.kind != kind);
+        return false;
+    }
+    if blocked(center) || (hot && warp) {
         return false;
     }
     tanks.retain(|u| {
@@ -283,6 +289,7 @@ fn spread_armor_takes_eight_unique_slots_and_waits_only_briefly() {
         })
         .collect();
     assert_eq!(cells.len(), 8);
+    assert_eq!(assembling(&view.army().collect::<Vec<_>>(), &state, &orders).len(), 9);
     assert!(cells.iter().all(|&c| inside(c, (23, 23))));
     view.frame += 180;
     view.own[0].mission = Some(MissionType::Move);
