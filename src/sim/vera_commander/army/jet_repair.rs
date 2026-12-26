@@ -152,7 +152,7 @@ pub(super) fn route(
         if let Some(order) = last {
             let age = view.frame.saturating_sub(order.frame);
             if order.kind == ENTER {
-                if landed(jet, contact(order.target)) {
+                if order.target == pad.id && landed(jet, contact(order.target)) {
                     if jet.ammo_full {
                         state.orders.remove(&jet.id);
                         return true;
@@ -294,6 +294,13 @@ mod tests {
         view.own[2].airborne = false;
         assert!(landed(&view.own[2], true));
         assert!(!landed(&view.own[2], false));
+
+        // If the old target no longer offers a pad, switch immediately.
+        state.orders.insert(90, LastOrder { kind: ENTER, target: bay, frame: view.frame });
+        let mut group = vec![&view.own[2]];
+        let mut orders = Orders::new(view.owner, 1, view.frame);
+        route(&sim, &rules, &view, &mut state, &mut orders, &mut group);
+        assert_eq!(state.orders[&90].target, pad);
 
         // With no pad, an active trip may finish but cannot hold a jet past
         // either timeout. An already lost pad releases its return order too.
