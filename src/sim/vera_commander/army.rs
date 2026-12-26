@@ -1470,7 +1470,8 @@ pub(crate) fn think_keeping(
         .filter(|(_, object)| {
             profiles
                 .get(object.type_id)
-                .is_some_and(|p| !p.is_wall && !p.is_insignificant)
+                .is_some_and(|p| !p.is_wall && (!p.is_insignificant
+                    || tuning.next_gen && sim.interner().resolve(object.type_id).eq_ignore_ascii_case("CAOUTP")))
         })
         .map(|(&id, object)| (id, object.cell, object.type_id))
         .collect();
@@ -1755,6 +1756,10 @@ pub(crate) fn think_keeping(
         );
     } else {
         state.blowing = None;
+    }
+
+    if tuning.next_gen && !tuning.turtle && state.mode != Mode::Retreat {
+        bridges::deny_enemy_tech(sim, view, profiles, state, orders);
     }
 
     // Nearby garrisons get infantry from home (`RateGarrisons=`).
@@ -2608,6 +2613,9 @@ pub(crate) fn think_keeping(
         &outlook.mends,
         log,
     );
+    if tuning.next_gen {
+        bridges::protect_recapture(sim, view, state, orders);
+    }
     let team_report = (tuning.team_command && team_brief.is_some()).then(|| {
         let mut distress_value = 0i64;
         let mut worst_distress = 0i64;
