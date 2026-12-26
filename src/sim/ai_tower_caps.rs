@@ -239,6 +239,7 @@ fn own_buildings<'r>(
 }
 
 fn air_threat_of(
+    warn_bombers: bool,
     memory: &Memory,
     interner: &StringInterner,
     rules: &RuleSet,
@@ -249,6 +250,8 @@ fn air_threat_of(
         .filter(|building| !building.ty.wall && !base_defense(rules, building.ty))
         .map(|building| building.cell)
         .collect();
+    // A launcher can account only for payloads from its own house.
+    let mut naval = std::collections::BTreeMap::new();
     let mut value = 0_i64;
     let mut threatened = vec![false; targets.len()];
     for object in memory.objects.values() {
@@ -258,20 +261,27 @@ fn air_threat_of(
         let Some(ty) = interner.object_type(object.type_id, rules) else {
             continue;
         };
-        if !flies(ty) {
+        let launcher = warn_bombers && !object.lost
+            && (ty.id.eq_ignore_ascii_case("DRED") || ty.id.eq_ignore_ascii_case("CARRIER"));
+        if !flies(ty) && !launcher {
             continue;
         }
         // A missile has no weapon of its own: it strikes where it lands.
-        let Some(reach) = ground_reach(rules, ty).or_else(|| ty.missile_spawn.then_some(0)) else {
+        let Some(reach) = launcher.then_some(22).or_else(|| ground_reach(rules, ty)).or_else(|| ty.missile_spawn.then_some(0)) else {
             continue;
         };
-        let near = if ty.airport_bound {
+        // Bombers have almost no weapon range. Waiting for that range
+        // leaves no time to finish a tower before the first bomb lands.
+        let bomber = warn_bombers && !object.lost && ty.id.eq_ignore_ascii_case("ZEP");
+        let near = if ty.airport_bound || bomber {
             AIR_REACH
         } else {
             reach + AIR_MARGIN
         };
         let near_sq = i64::from(near).pow(2);
-        let hit_sq = i64::from((reach + AIR_MARGIN).max(AIR_MARGIN * 2)).pow(2);
+        let hit_sq = if bomber { near_sq } else {
+            i64::from((reach + AIR_MARGIN).max(AIR_MARGIN * 2)).pow(2)
+        };
         let mut threatens = false;
         for (index, &cell) in targets.iter().enumerate() {
             let distance = distance_sq(cell, object.cell);
@@ -287,7 +297,16 @@ fn air_threat_of(
         if threatens {
             let health = i64::from(object.hp.max(0));
             let most = i64::from(ty.strength.max(1));
-            value += flier_worth(rules, ty) * health.min(most) / most;
+            let worth = flier_worth(rules, ty) * health.min(most) / most;
+            if launcher {
+                let key = (object.owner, ty.id.eq_ignore_ascii_case("CARRIER"));
+                naval.entry(key).or_insert([0_i64; 2])[0] += worth;
+            } else if warn_bombers && matches!(ty.id.as_str(), "DMISL" | "HORNET") {
+                let key = (object.owner, ty.id == "HORNET");
+                naval.entry(key).or_insert([0_i64; 2])[1] += worth;
+            } else {
+                value += worth;
+            }
         }
     }
     let defenses: Vec<((u16, u16), i64)> = own
@@ -311,7 +330,7 @@ fn air_threat_of(
                 >= AIR_COVER
         });
     AirThreat {
-        value,
+        value: value + naval.values().map(|&[ship, payload]| ship.max(payload)).sum::<i64>(),
         covered: any && covered,
     }
 }
@@ -331,7 +350,7 @@ pub fn air_threat(
     memory: &Memory,
 ) -> AirThreat {
     let own = own_buildings(entities, interner, rules, owner);
-    air_threat_of(memory, interner, rules, &own)
+    air_threat_of(false, memory, interner, rules, &own)
 }
 
 /// The raid that counts at `frame`: the one its commander keeps to size its
@@ -399,11 +418,12 @@ impl Towers {
         owner: InternedId,
         memory: Option<&Memory>,
         raid: i64,
+        warn_bombers: bool,
     ) -> Self {
         let own = own_buildings(entities, interner, rules, owner);
         let mut towers = Self {
             air: memory.map_or_else(AirThreat::default, |memory| {
-                air_threat_of(memory, interner, rules, &own)
+                air_threat_of(warn_bombers, memory, interner, rules, &own)
             }),
             raid,
             ..Self::default()
@@ -445,6 +465,8 @@ impl Towers {
             commander.map_or(0, |commander| {
                 recent_raid(commander.army.raid, commander.army.raid_frame, frame)
             }),
+            houses.get(&owner).and_then(|h| h.ai_rules(rules).vera_brain_tuning())
+                .is_some_and(|t| t.next_gen),
         );
         if let Some(brain) = commander
             && houses.get(&owner).and_then(|h| h.ai_rules(rules).vera_brain_tuning())

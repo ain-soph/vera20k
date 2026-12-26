@@ -1746,7 +1746,7 @@ fn think_with_cache(
     // exception would release those credits to the army.
     let construction_reserve = sim.houses().get(&owner)
         .and_then(|h| rules.building_type_at(h.ai_production().building_choice()))
-        .map_or(0, |t| sim.cost_of(owner, t, rules).max(0));
+        .map_or(0, |t| sim.cost_of(owner, t, rules).max(t.cost).max(0));
     let mut train_initiate = None;
     let power = if controls_forces
         && tuning.fill_bio_reactors
@@ -1821,6 +1821,7 @@ fn think_with_cache(
             owner,
             Some(&state.memory),
             crate::sim::ai_tower_caps::recent_raid(state.army.raid, state.army.raid_frame, frame),
+            tuning.next_gen,
         );
         if towers.air.value <= anti_air_defenses(&view, profiles) || !towers.anti_air_room() {
             return None;
