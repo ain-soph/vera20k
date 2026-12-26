@@ -893,6 +893,8 @@ fn shelter(sim:&Simulation,view:&View,profiles:&Profiles,miner:&Own)->Option<(u1
     if !threats.iter().any(|&(c,r,cost)|distance_sq(from,c)<=r*r
         && (cost>=500 || distance_sq(from,c)<=(r-3).pow(2))) {return None;}
     let reach=reach_of(sim,profiles,miner)?;
+    let exposure=|cell|threats.iter().map(|&(c,r,_)|i64::from((r*r-distance_sq(cell,c)).max(0))).sum::<i64>();
+    let here=exposure(from);
     let mut best=None;
     for dy in -10i32..=10 {
         for dx in -10i32..=10 {
@@ -900,13 +902,15 @@ fn shelter(sim:&Simulation,view:&View,profiles:&Profiles,miner:&Own)->Option<(u1
             let to=(from.0.saturating_add_signed(dx as i16),from.1.saturating_add_signed(dy as i16));
             if !threats.iter().all(|&(c,r,_)|{
                 let before=distance_sq(from,c);
-                distance_sq(to,c)>r*r && super::army::distance_to_way_sq(c,from,to)>=before.min(r*r)
+                super::army::distance_to_way_sq(c,from,to)>=before.min(r*r)
             }) || super::army::reach_cell(sim,reach,to,0).is_none(){continue;}
-            let key=(distance_sq(to,view.base_center),distance_sq(from,to),to);
+            let danger=exposure(to);
+            if danger>=here && (here>0 || threats.iter().any(|&(c,r,_)| distance_sq(to,c)<=r*r)){continue;}
+            let key=(danger,distance_sq(to,view.base_center),distance_sq(from,to),to);
             if best.is_none_or(|prior|key<prior){best=Some(key);}
         }
     }
-    best.map(|(_,_,to)|to)
+    best.map(|(_,_,_,to)|to)
 }
 
 fn own_harvesters<'a>(
