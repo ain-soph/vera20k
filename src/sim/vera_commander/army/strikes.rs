@@ -604,6 +604,35 @@ pub(super) fn hunt_with_drones(
     sent.into_iter().map(|(drone, _)| drone).collect()
 }
 
+/// Check each cell on the intended course. A ship already under fire can
+/// leave a gun's arc, but cannot approach it or enter a different arc.
+fn safe_course(
+    from: (u16, u16),
+    to: (u16, u16),
+    threats: &[((u16, u16), i32)],
+    wet: impl Fn((u16, u16)) -> bool,
+) -> bool {
+    let n = u32::from(from.0.abs_diff(to.0).max(from.1.abs_diff(to.1)));
+    (1..=n).all(|i| {
+        let between = |a: u16, b: u16| {
+            ((u32::from(a) * (n - i) + u32::from(b) * i + n / 2) / n) as u16
+        };
+        let cell = (between(from.0, to.0), between(from.1, to.1));
+        wet(cell) && threats.iter().all(|&(gun, r)| {
+            distance_sq(cell, gun) >= distance_sq(from, gun).min(r * r)
+        })
+    })
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn a_safe_endpoint_across_a_gun_is_not_a_retreat() {
+    let guns = [((11, 10), 5)];
+    assert!(!safe_course((10, 10), (18, 10), &guns, |_| true));
+    assert!(safe_course((10, 10), (3, 10), &guns, |_| true));
+    assert!(!safe_course((10, 10), (3, 10), &guns, |c| c.0 != 6));
+}
+
 /// Give AA ships a reachable firing position independently of the fleet's
 /// shore target. Retreat has precedence even during an interception.
 pub(super) fn screen_air(
@@ -625,7 +654,7 @@ pub(super) fn screen_air(
         .map(crate::map::resolved_terrain::NativeCellQuery::isolated);
     let mut air = Vec::new();
     let mut guns = Vec::new();
-    for enemy in &view.seen {
+    for enemy in view.contacts() {
         let Some(p) = profiles.get(enemy.type_id) else {
             continue;
         };
@@ -653,6 +682,17 @@ pub(super) fn screen_air(
             return true;
         };
         if !p.hits_air() || p.air_range <= 0 || ship.docked || orders.held(ship.id) {
+            return true;
+        }
+        let mut contacts: Vec<_> = air
+            .iter()
+            .filter_map(|&(enemy, target)| {
+                let d = distance_sq(ship.cell, enemy.cell);
+                (d <= 40 * 40 && p.rate_vs(target) > 0).then_some((d, enemy))
+            })
+            .collect();
+        // Dual-purpose ships keep their surface orders outside an intercept.
+        if contacts.is_empty() && (p.hits_ground() || p.hits_ships) {
             return true;
         }
         let Some(water) = reach_at(sim, MovementZone::Water, ship.cell) else {
@@ -692,23 +732,18 @@ pub(super) fn screen_air(
                         distance_sq(at, ship.cell),
                         at,
                     );
-                    if danger < here && best.is_none_or(|old| key < old) {
+                    if danger < here && best.is_none_or(|old| key < old)
+                        && safe_course(ship.cell, at, &threats, wet)
+                    {
                         best = Some(key);
                     }
                 }
             }
             if let Some((_, _, _, at)) = best {
-                orders.move_to(state, &[ship], at);
+                orders.move_to_exact(state, ship, at);
                 return false;
             }
         }
-        let mut contacts: Vec<_> = air
-            .iter()
-            .filter_map(|&(enemy, target)| {
-                let d = distance_sq(ship.cell, enemy.cell);
-                (d <= 40 * 40 && p.rate_vs(target) > 0).then_some((d, enemy))
-            })
-            .collect();
         contacts.sort_by_key(|&(d, e)| (d, e.hp, e.id));
         for (d, enemy) in contacts.into_iter().take(6) {
             if d <= p.air_range.min(64).pow(2) {
@@ -719,14 +754,7 @@ pub(super) fn screen_air(
                 wet(at) && exposure(at) == 0
             }) {
                 // A safe endpoint beyond a shore gun is a bad intercept.
-                if !threats.is_empty()
-                    && (1..8).any(|i| {
-                        let between = |a: u16, b: u16| {
-                            ((i32::from(a) * (8 - i) + i32::from(b) * i) / 8) as u16
-                        };
-                        exposure((between(ship.cell.0, at.0), between(ship.cell.1, at.1))) > 0
-                    })
-                {
+                if !safe_course(ship.cell, at, &threats, wet) {
                     continue;
                 }
                 orders.attack_move(state, &[ship], at);
