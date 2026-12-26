@@ -66,6 +66,7 @@ mod recovery;
 pub(crate) mod reach;
 pub(crate) mod spy_watch;
 mod staging;
+pub(crate) mod insertion;
 mod superweapons;
 pub(crate) use superweapons::sphere_eta;
 pub(super) mod tactics;
@@ -1405,7 +1406,7 @@ pub(crate) fn think_keeping(
     let mut naval = Vec::new();
     let mut strike = Vec::new();
     for unit in view.army() {
-        if resting.contains(&unit.id) { continue; }
+        if resting.contains(&unit.id) || state.insertions.iter().any(|r|r.carrier==unit.id && r.released.is_none()) { continue; }
         match unit.kind {
             Kind::Infantry | Kind::Vehicle => walkers.push(unit),
             Kind::Air if airport_bound(profiles, unit) => strike.push(unit),
@@ -2208,6 +2209,12 @@ pub(crate) fn think_keeping(
         .into_iter()
         .filter(|unit| !hunting.contains(&unit.id))
         .collect();
+    if tuning.next_gen && tuning.multi_tactics && !tuning.turtle
+        && !module_claims(sim.houses(),sim.ext_modules(),view.owner,vera20k_wasm_ext_abi::DOMAIN_ABILITIES)
+    {
+        insertion::run(sim,rules,view,profiles,dangers,state,orders,&free,!raided && !threatened);
+    }
+    let free:Vec<_>=free.into_iter().filter(|u|!orders.held(u.id)).collect();
     // A turtle (`Turtle=`) keeps every unit home.
     if !tuning.turtle && tuning.early_expansion_enabled()
         && let Some(ship) = island_ore::reserve(
@@ -2251,7 +2258,7 @@ pub(crate) fn think_keeping(
         .own
         .iter()
         .filter(|unit| unit.kind == Kind::Transport && !unit.in_team)
-        .filter(|unit| profiles.get(unit.type_id).is_some_and(|p| p.flies))
+        .filter(|unit| !orders.held(unit.id) && profiles.get(unit.type_id).is_some_and(|p| p.flies))
         .collect();
     let dropping = if tuning.turtle {
         Vec::new()
@@ -2300,7 +2307,7 @@ pub(crate) fn think_keeping(
         .filter(|unit| !air_guard.contains(&unit.id))
         .filter(|unit| !boarding.contains(&unit.id))
         .filter(|unit| !dropping.contains(&unit.id))
-        .filter(|unit| !crewing.contains(&unit.id))
+        .filter(|unit| !crewing.contains(&unit.id) && !orders.held(unit.id))
         .filter(|unit| !hunting.contains(&unit.id))
         .collect();
     // Repairers keep with the vehicles and mend them.
@@ -4534,7 +4541,7 @@ fn fill_carriers(
     let engineers: Vec<&Own> = view
         .own
         .iter()
-        .filter(|unit| unit.kind == Kind::Engineer && !unit.in_team && !unit.docked)
+        .filter(|unit| unit.kind == Kind::Engineer && !unit.in_team && !unit.docked && !orders.held(unit.id))
         .filter(|unit| {
             state.boarding.contains_key(&unit.id)
                 || (!state.hut_trips.contains_key(&unit.id)

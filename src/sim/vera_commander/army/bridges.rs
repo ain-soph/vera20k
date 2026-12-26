@@ -306,7 +306,7 @@ pub(super) fn engineers(
             unit.kind == Kind::Engineer
                 && !unit.in_team
                 && !unit.docked
-                && !boarding.contains(&unit.id)
+                && !boarding.contains(&unit.id) && !orders.held(unit.id)
         })
         .collect();
     free_engineers.sort_by_key(|unit| (!state.hut_trips.contains_key(&unit.id), unit.id));

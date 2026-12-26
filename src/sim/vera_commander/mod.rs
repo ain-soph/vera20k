@@ -1260,6 +1260,11 @@ fn think_with_cache(
     let money = crate::sim::credit_income::available_money(sim.houses(), owner);
     let own_army = production::own_force(&view, profiles);
     let own_army_value = own_army.value;
+    let raid_engineer = tuning.next_gen && tuning.multi_tactics && !tuning.turtle
+        && free_engineers==0 && state.army.insertions.len()<2
+        && frame>=state.army.insertion_retry && own_army_value>=5000 && money>=2000
+        && army::insertion::opportunity(sim,rules,&view,profiles);
+    let wants_engineer = wants_engineer || raid_engineer;
     let expand_early = tuning.early_expansion_enabled();
     let last_raid = (state.army.raid > 0)
         .then_some(state.army.raid_frame)

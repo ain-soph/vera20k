@@ -308,6 +308,19 @@ impl std::hash::Hash for Strategy {
     }
 }
 
+/// One infiltrator per transport. The building ID stays fixed through capture.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Insertion {
+    pub passenger: u64,
+    pub carrier: u64,
+    pub target: u64,
+    pub spy: bool,
+    pub since: u32,
+    pub boarded: bool,
+    pub turning: Option<(u16,u16)>,
+    pub released: Option<u32>,
+}
+
 /// The army's state between thinks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ArmyState {
@@ -323,6 +336,12 @@ pub struct ArmyState {
     pub scout: Option<u64>,
     pub scout_cell: (u16, u16),
     pub scout_frame: u32,
+    #[serde(default)]
+    pub insertions: Vec<Insertion>,
+    #[serde(default)]
+    pub spy_goals: BTreeMap<u64,u64>,
+    #[serde(default)]
+    pub insertion_retry: u32,
     /// Whether its land units reach the enemy base, and when it last looked.
     pub land_reach: Option<bool>,
     pub naval_reach: Option<bool>,

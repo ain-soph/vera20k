@@ -929,7 +929,7 @@ pub(super) fn manage_spies(
         .filter(|unit| {
             !unit.in_team
                 && !unit.docked
-                && profiles.get(unit.type_id).is_some_and(|p| p.spy)
+                && !orders.held(unit.id) && profiles.get(unit.type_id).is_some_and(|p| p.spy)
         })
         .collect();
     let frame = view.frame;
@@ -952,7 +952,9 @@ pub(super) fn manage_spies(
             .is_some_and(|p| p.kind == Kind::Defense && p.powered)
     });
 
+    state.spy_goals.retain(|id,_|view.unit(*id).is_some());
     for spy in spies {
+        state.spy_goals.remove(&spy.id);
         // Step 1: Must wear an enemy uniform before walking into enemy turrets.
         if !spy.disguised_as_enemy {
             if let Some(enemy_inf) = view
@@ -1034,6 +1036,8 @@ pub(super) fn manage_spies(
             }
             continue;
         };
+
+        if tuning.next_gen {state.spy_goals.insert(spy.id,target_id);}
 
         // Step 3: Route around visible detectors (dogs / psychic sensors) en route.
         if let Some(&dog) = detectors.iter().find(|&&dog| {
