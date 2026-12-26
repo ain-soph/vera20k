@@ -188,7 +188,7 @@ pub(super) fn spread(
             let p = profiles.get(e.type_id)?;
             (p.air_splash > 0
                 && p.hits_air()
-                && distance_to_way_sq(e.cell, from, to) <= (p.air_range.clamp(1, 64) + 8).pow(2))
+                && in_range(e.cell, from, to, p.air_range.clamp(1, 64) + 8))
             .then_some(p.air_splash)
         })
         .max()
@@ -216,8 +216,8 @@ pub(super) fn spread(
             profiles.get(e.type_id).is_some_and(|gun| {
                 let range = gun.air_range.clamp(0, 64);
                 range > 0
-                    && distance_to_way_sq(e.cell, u.cell, to) > range * range
-                    && distance_to_way_sq(e.cell, u.cell, (x, y)) <= range * range
+                    && !in_range(e.cell, u.cell, to, range)
+                    && in_range(e.cell, u.cell, (x, y), range)
             })
         }) {
             return true;
@@ -225,6 +225,36 @@ pub(super) fn spread(
         orders.attack_move(state, &[u], (x, y));
         false
     });
+}
+
+// Compare the whole segment without rounding the nearest point to a cell.
+fn in_range(gun: (u16, u16), from: (u16, u16), to: (u16, u16), radius: i32) -> bool {
+    let delta = |a: u16, b: u16| i64::from(a) - i64::from(b);
+    let (x, y) = (delta(gun.0, from.0), delta(gun.1, from.1));
+    let (dx, dy) = (delta(to.0, from.0), delta(to.1, from.1));
+    let length_sq = dx * dx + dy * dy;
+    let dot = x * dx + y * dy;
+    let radius_sq = i64::from(radius).pow(2);
+    if dot <= 0 {
+        return x * x + y * y <= radius_sq;
+    }
+    if dot >= length_sq {
+        return (x - dx).pow(2) + (y - dy).pow(2) <= radius_sq;
+    }
+    i128::from(x * dy - y * dx).pow(2) <= i128::from(radius_sq) * i128::from(length_sq)
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn the_second_slot_would_enter_flak_range_near_the_end_of_the_run() {
+    let gun = (30, 49);
+    let from = (40, 40);
+    let to = (40, 51);
+    assert!(!in_range(gun, from, to, 8));
+    assert!(in_range(gun, from, air_slot(to, 1, 3), 8));
+    assert!(in_range((40, 40), from, from, 1));
+    assert!(in_range((32, 44), from, to, 8));
+    assert!(!in_range((40, 60), from, to, 8));
 }
 
 fn air_slot(to: (u16, u16), index: usize, spacing: i32) -> (u16, u16) {
