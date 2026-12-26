@@ -519,26 +519,53 @@ fn next_gen_estimates_loss_of_power_per_opponent_and_per_plant() {
 #[test]
 fn mixed_home_guard_and_short_local_relief() {
     let f = Field::new();
-    let mut own:Vec<_>=(1..=10).map(|i|f.tank(i)).collect();
-    own[0].mission=Some(MissionType::Attack);
-    own[1].mission=Some(MissionType::Guard);
-    own[2].mission=Some(MissionType::Guard);
-    own[2].cell=(35,35);
-    own[3].mission=Some(MissionType::Guard);
-    own[9].kind=Kind::Infantry;
-    own[9].type_id=f.key("RIFLE");
-    own[9].hp=100;
-    let mut view=huts_view(1000,own,vec![]);
-    view.base_center=(10,10);
-    view.seen.push(f.enemy(60,"TANK",(15,10),300));
-    let group:Vec<_>=view.army().collect();
-    let guard=guard_worth(&view,&f.profiles,&group,900,2000,true,true);
+    let mut own: Vec<_> = (1..=10).map(|i| f.tank(i)).collect();
+    own[0].mission = Some(MissionType::Attack);
+    own[1].mission = Some(MissionType::Guard);
+    own[2].mission = Some(MissionType::Guard);
+    own[2].cell = (35, 35);
+    own[3].mission = Some(MissionType::Guard);
+    own[9].kind = Kind::Infantry;
+    own[9].type_id = f.key("RIFLE");
+    own[9].hp = 100;
+    let mut view = huts_view(1000, own, vec![]);
+    view.base_center = (10, 10);
+    view.enemies.push(f.key("Russians"));
+    view.add_grouped_contact(f.enemy(60, "TANK", (15, 10), 300));
+    let group: Vec<_> = view.army().collect();
+    let guard = guard_worth(&view, &f.profiles, &group, 900, 2000, true, true);
     assert!(guard.contains(&10) && guard.contains(&1));
-    let mut state=ArmyState::default();
-    let mut orders=Orders::new(view.owner,1,1000);
-    let mut defenders=vec![];
-    reinforce(&view,&f.sim,&f.profiles,&mut state,&mut orders,&group,&[4],&mut defenders);
+    let mut state = ArmyState::default();
+    let mut orders = Orders::new(view.owner, 1, 1000);
+    let mut defenders = vec![];
+    reinforce(
+        &view,
+        &f.sim,
+        &f.profiles,
+        &mut state,
+        &mut orders,
+        &group,
+        &[4],
+        &mut defenders,
+    );
     assert!(!orders.held(4));
-    assert_eq!(state.orders[&2].target,60);
+    assert_eq!(state.orders[&2].target, 60);
     assert!(!orders.held(3));
+
+    // A previously damaged idle tank does not summon reinforcements.
+    view.own[0].mission = Some(MissionType::Guard);
+    view.own[0].hp = 100;
+    let group: Vec<_> = view.army().collect();
+    let mut quiet = Orders::new(view.owner, 2, 1030);
+    reinforce(
+        &view,
+        &f.sim,
+        &f.profiles,
+        &mut ArmyState::default(),
+        &mut quiet,
+        &group,
+        &[],
+        &mut Vec::new(),
+    );
+    assert!(quiet.into_groups().is_empty());
 }
