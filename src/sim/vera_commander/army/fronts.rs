@@ -2,6 +2,17 @@
 use super::*;
 use crate::sim::commander_state::FrontOrder;
 
+fn losing(odds: i64, threshold: i64) -> bool {
+    odds * threshold < 10_000
+}
+
+#[cfg(all(test, tests_sim_commander))]
+#[test]
+fn two_fronts_use_army_retreat_threshold() {
+    assert!(!losing(150, 170));
+    assert!(losing(50, 170));
+}
+
 fn viable(group: &[&Own], profiles: &Profiles, tuning: &BrainTuning, defenders: &Force) -> bool {
     let force = force_of(group, profiles);
     group.len() >= 6
@@ -188,8 +199,10 @@ pub(super) fn direct(
         let center = centroid(&units).unwrap_or(p.stage);
         let opposition = enemy_near(memory, profiles, center, 10, true);
         let outmatched = !opposition.is_empty()
-            && ratio(&force_of(&units, profiles), &opposition, profiles)
-                < i64::from(tuning.retreat_percent);
+            && losing(
+                ratio(&force_of(&units, profiles), &opposition, profiles),
+                i64::from(tuning.retreat_percent),
+            );
         if !memory
             .objects
             .get(&p.target)
@@ -208,6 +221,10 @@ pub(super) fn direct(
             || (staging && age > 1200)
         {
             orders.move_to(state, &units, state.rally);
+            for u in &units {
+                orders.hold(u.id);
+            }
+            main.retain(|u| !p.units.contains(&u.id));
             continue;
         }
         ready &= units
@@ -220,6 +237,18 @@ pub(super) fn direct(
         active.push(p);
     }
     if active.is_empty() || (staging && active.len() != 2) {
+        for p in &active {
+            let recalled: Vec<_> = main
+                .iter()
+                .copied()
+                .filter(|u| p.units.contains(&u.id))
+                .collect();
+            orders.move_to(state, &recalled, state.rally);
+            for u in &recalled {
+                orders.hold(u.id);
+            }
+            main.retain(|u| !p.units.contains(&u.id));
+        }
         state.front_retry = view.frame.saturating_add(900);
         return;
     }

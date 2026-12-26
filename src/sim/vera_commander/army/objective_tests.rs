@@ -718,6 +718,15 @@ fn two_fronts_stage_separately_before_either_attacks(){
     run(&v,&mut state);
     assert_eq!(state.fronts.len(),2);
     let plans=state.fronts.clone();
+    for p in &plans{
+        assert!(p.units.iter().all(|id|state.orders.get(id).is_some_and(|o|o.kind==MOVE && decode_cell_key(o.target)==p.stage)));
+    }
+    let mut interrupted=state.clone();
+    let partial=f.memory(&v.seen[..1]);
+    let mut commands=Orders::new(v.owner,2000,2000);
+    let mut members:Vec<_>=v.army().collect();
+    fronts::direct(&f.sim,&v,&partial,&f.profiles,&f.tuning,&mut interrupted,&mut commands,&mut members,false);
+    assert!(interrupted.fronts.is_empty() && members.is_empty());
     assert_ne!(plans[0].target,plans[1].target);
     assert_ne!(plans[0].stage,plans[1].stage);
     for (i,p) in plans.iter().enumerate(){
