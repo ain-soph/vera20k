@@ -1359,6 +1359,34 @@ pub(crate) fn plan_with_roster(
             plan.naval_first = false;
         }
     }
+    if besieger.is_some() && !situation.wants_mcv && !situation.income_inactive
+        && factories.naval_yards > 0
+    {
+        let incoming = view.contacts().filter(|e| {
+            matches!(sim.interner().resolve(e.type_id), "DRED" | "CARRIER")
+                && super::army::counterbattery::threatens(e, view, profiles)
+                && view.own.iter().any(|u| {
+                    profiles.get(u.type_id).is_some_and(|p| p.naval_factory)
+                        && super::army::reachable_near(sim, crate::rules::locomotor_type::MovementZone::Water,
+                            u.cell, e.cell, 3).is_some()
+                })
+        }).count();
+        for name in ["SQD", "SUB"] {
+            let Some(ty) = rules.object(name) else { continue };
+            if !can_build_obj(ty) { continue; }
+            if view.own.iter().filter(|u| sim.interner().resolve(u.type_id) == name).count() >= incoming
+                || money < situation.building_reserve.saturating_add(cost_of(sim.interner(), sim.houses(), owner, ty, rules))
+            { break; }
+            if let Some(index) = rules.type_array_index(crate::rules::object_type::ObjectCategory::Vehicle, name) {
+                plan.naval.retain(|&id| id != index);
+                plan.naval.insert(0, index);
+                plan.lead[1] = 1;
+                plan.near[1] = 0;
+                plan.naval_first = true;
+            }
+            break;
+        }
+    }
     (plan, notes)
 }
 
