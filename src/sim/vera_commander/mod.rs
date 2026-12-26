@@ -1805,7 +1805,13 @@ fn think_with_cache(
             || money < 4000 || !econ_ready || situation.income_inactive
             || !view.own.iter().any(|u| sim.interner().resolve(u.type_id) == "CAOILD"
                 && model::distance_sq(u.cell, view.base_center) > 18 * 18)
+            || !state.memory.objects.values().any(|e| e.building)
+            || state.memory.objects.values().any(|e| !e.building && !e.lost
+                && view.frame.saturating_sub(e.seen) <= 2700
+                && model::distance_sq(e.cell, view.base_center) <= 25 * 25)
             || !view.own.iter().any(|u| u.kind == model::Kind::Defense
+                && sim.interner().object_type(u.type_id, rules)
+                    .is_some_and(|t| t.anti_armor_value > 0 || t.anti_infantry_value > 0)
                 && model::distance_sq(u.cell, view.base_center) <= 12 * 12)
         { return None; }
         let index = wanted_from_roster(sim, rules, &view, Some(&roster), &rules.build_barracks_types)?;
