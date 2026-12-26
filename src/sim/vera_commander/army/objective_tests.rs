@@ -536,6 +536,17 @@ fn mixed_home_guard_and_short_local_relief() {
     let guard = guard_worth(&view, &f.profiles, &group, 900, 2000, true, true);
     assert!(guard.contains(&10) && guard.contains(&1));
     let mut state = ArmyState::default();
+    use crate::sim::commander_state::{Drop, Hunt, Leg, Trip};
+    state.guard.push(5);
+    state.hunt = Some(Hunt { units: vec![6], target: 60, cell: (15, 10), frame: 980 });
+    state.trips.push(Trip {
+        transport: 100, passengers: vec![7], leg: Leg::Boarding, frame: 980,
+    });
+    state.drops.push(Drop {
+        lift: 101, passengers: vec![8], target: 60, landing: (15, 10),
+        turns: vec![], leg: Leg::Boarding, frame: 980,
+    });
+    state.boarding.insert(10, (9, 980));
     let mut orders = Orders::new(view.owner, 1, 1000);
     let mut defenders = vec![];
     reinforce(
@@ -550,6 +561,7 @@ fn mixed_home_guard_and_short_local_relief() {
     );
     assert!(!orders.held(4));
     assert_eq!(state.orders[&2].target, 60);
+    assert!((5..=10).all(|id| !orders.held(id)));
     assert!(!orders.held(3));
 
     // A previously damaged idle tank does not summon reinforcements.

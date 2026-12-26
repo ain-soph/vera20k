@@ -4094,6 +4094,11 @@ fn reinforce<'a>(
         .iter()
         .copied()
         .chain(defenders.iter().map(|u| u.id))
+        .chain(state.guard.iter().copied())
+        .chain(state.hunt.iter().flat_map(|hunt| hunt.units.iter().copied()))
+        .chain(state.trips.iter().flat_map(|trip| trip.passengers.iter().copied()))
+        .chain(state.drops.iter().flat_map(|drop| drop.passengers.iter().copied()))
+        .chain(state.boarding.values().map(|&(carrier, _)| carrier))
         .chain(state.wave.iter().copied())
         .chain(state.relief.iter().copied())
         .collect();
