@@ -67,6 +67,7 @@ pub(crate) mod obstacles;
 mod recovery;
 pub(crate) mod reach;
 pub(crate) mod spy_watch;
+pub(crate) mod rewards;
 mod staging;
 mod superweapons;
 pub(crate) use superweapons::sphere_eta;
