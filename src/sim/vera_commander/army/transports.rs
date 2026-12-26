@@ -84,6 +84,7 @@ impl Crossing<'_> {
             return None;
         }
         let turn = way.path.iter().copied()
+            .filter_map(|cell| reach_cell(self.sim, reach, cell, 2))
             .find(|&cell| distance_sq(ship.cell, cell) > 16)
             .unwrap_or(end);
         if shun.iter().any(|&(at, r)| distance_to_way_sq(at, ship.cell, turn) <= r * r) {
