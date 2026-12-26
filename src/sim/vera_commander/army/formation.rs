@@ -479,7 +479,7 @@ pub(super) fn gather_with_team(
             !site.invulnerable && profiles.get(site.type_id).is_some_and(|p| {
                 group.iter().any(|u| profiles.get(u.type_id).is_some_and(|g| g.rate_vs(p) > 0))
             })
-        }) && exposed_remnant(memory, profiles, target.id, frame);
+        }) && exposed_remnant(sim, memory, profiles, target.id, frame);
         let could_solo = if tuning.next_gen {
             cleanup || could_opening || siege_units || (could_ready && prepared())
         } else {
@@ -1107,19 +1107,18 @@ pub(super) fn choose_target(
 
 // A surviving opponent may have just a shipyard or a few unguarded
 // buildings. Never infer weakness from the opening scout's first sighting.
-pub(super) fn exposed_remnant(memory: &Memory, profiles: &Profiles, id: u64, frame: u32) -> bool {
+pub(super) fn exposed_remnant(sim: &Simulation, memory: &Memory, profiles: &Profiles, id: u64, frame: u32) -> bool {
     let Some(site) = memory.objects.get(&id) else { return false };
     if frame < 18_000 || site.lost || !site.building || frame.saturating_sub(site.seen) > 90 {
         return false;
     }
-    // A first glimpse of a distant outpost says little about the house.
-    // Require evidence of building losses and a survey around the target.
+    // Each commander survey replaces the contacts and clears old exploration
+    // timestamps. Only use a current survey and a house that has lost buildings.
     if memory.destroyed <= memory.destroyed_units
-        || [(-8, 0), (8, 0), (0, -8), (0, 8)].iter().filter(|&&(dx, dy)| {
-            let at = (site.cell.0.saturating_add_signed(dx), site.cell.1.saturating_add_signed(dy));
-            frame.saturating_sub(memory.seen_frame(at)) <= 1800
-        }).count() < 2
-    { return false; }
+        || sim.houses().get(&site.owner).is_none_or(|house| house.stats().buildings_lost() == 0)
+    {
+        return false;
+    }
     let mut remaining = 0;
     for b in memory.objects.values().filter(|b| b.owner == site.owner && b.building && !b.lost) {
         let Some(p) = profiles.get(b.type_id) else { return false };
