@@ -843,13 +843,13 @@ pub(super) fn engineer_goes(
 }
 
 fn deniable(name: &str) -> bool {
-    ["CAOILD", "CAAIRP", "CAHOSP", "CAMACH"].iter().any(|id| name.eq_ignore_ascii_case(id))
+    ["CAOILD", "CAAIRP", "CATHOSP", "CAMACH"].iter().any(|id| name.eq_ignore_ascii_case(id))
 }
 
 #[test]
 fn only_deny_captured_economic_and_support_sites() {
-    for id in ["CAOILD", "CAAIRP", "CAHOSP", "CAMACH"] { assert!(deniable(id)); }
-    for id in ["CABHUT", "CAOUTP", "GACNST"] { assert!(!deniable(id)); }
+    for id in ["CAOILD", "CAAIRP", "CATHOSP", "CAMACH"] { assert!(deniable(id)); }
+    for id in ["CABHUT", "CAOUTP", "CAHOSP", "GACNST"] { assert!(!deniable(id)); }
 }
 
 // Prefer recapture. Deny the bonus only when a recent attempt failed or the
@@ -862,13 +862,15 @@ pub(super) fn deny_enemy_tech(
     sim: &Simulation, view: &View, profiles: &Profiles, state: &mut ArmyState, orders: &mut Orders<'_>,
 ) {
     for site in view.contacts().filter(|e| !e.invulnerable && view.enemies.contains(&e.owner)
-        && deniable(sim.interner().resolve(e.type_id))) {
+        && (deniable(sim.interner().resolve(e.type_id))
+            || sim.interner().resolve(e.type_id).eq_ignore_ascii_case("CAOUTP"))) {
+        let outpost = sim.interner().resolve(site.type_id).eq_ignore_ascii_case("CAOUTP");
         let engineer = state.hut_trips.values().any(|trip| trip.hut == site.id)
             || view.own.iter().any(|u| u.kind == Kind::Engineer && distance_sq(u.cell, site.cell) <= 12 * 12);
         let defended = view.contacts().any(|e| (e.kind.fights() || e.kind == Kind::Defense)
             && distance_sq(e.cell, site.cell) <= 64
             && profiles.get(e.type_id).is_some_and(|p| p.hits_ground()));
-        if !deny_after_capture_check(hut_given_up(state, site.id, view.frame), defended, engineer) {
+        if !outpost && !deny_after_capture_check(hut_given_up(state, site.id, view.frame), defended, engineer) {
             continue;
         }
         let Some(target) = profiles.get(site.type_id) else { continue };

@@ -1438,7 +1438,8 @@ pub(crate) fn think_keeping(
         .filter(|(_, object)| {
             profiles
                 .get(object.type_id)
-                .is_some_and(|p| !p.is_wall && !p.is_insignificant)
+                .is_some_and(|p| !p.is_wall && (!p.is_insignificant
+                    || tuning.next_gen && sim.interner().resolve(object.type_id).eq_ignore_ascii_case("CAOUTP")))
         })
         .map(|(&id, object)| (id, object.cell, object.type_id))
         .collect();
