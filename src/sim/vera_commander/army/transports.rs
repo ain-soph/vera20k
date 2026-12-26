@@ -35,6 +35,7 @@ struct Crossing<'a> {
     dangers: Dangers,
     home: (u16, u16),
     flank: bool,
+    bases: Vec<(u16, u16)>,
 }
 
 impl Crossing<'_> {
@@ -55,20 +56,40 @@ impl Crossing<'_> {
         let reach = reach_of(self.sim, self.profiles, ship)?;
         let profile = self.profiles.get(ship.type_id)?;
         let fire = self.dangers.fire_at(self.profiles, profile);
+        // Amphibious movers can otherwise shortcut across the defending base.
+        // Aim at successive water cells until close enough to drive ashore.
+        let water = zone_cell(self.sim, MovementZone::Water, ship.cell)
+            .and_then(|start| reach_at(self.sim, MovementZone::Water, start))
+            .and_then(|sea| reach_cell(self.sim, sea, goal, if returning { 8 } else { 2 })
+                .map(|end| (sea, end)));
+        let (reach, end) = match water {
+            Some((sea, end)) if distance_sq(ship.cell, end) > 9 => (sea, end),
+            _ => (reach, goal),
+        };
+        let shun: Vec<_> = self.bases.iter().copied()
+            .filter(|&at| distance_sq(at, ship.cell) > 64 && distance_sq(at, end) > 64)
+            .map(|at| (at, 5)).collect();
+        let start = reach_cell(self.sim, reach, ship.cell, 8)?;
         let way = route::find(
             self.sim,
             &self.dangers,
             &fire,
             i64::from(ship.hp),
             Some(reach),
-            ship.cell,
-            goal,
-            &[],
+            start,
+            end,
+            &shun,
         )?;
         if !returning && (way.lost > 200 || self.exposed(goal)) {
             return None;
         }
-        Some(way.next_from(ship.cell, 2).unwrap_or(goal))
+        let turn = way.path.iter().copied()
+            .find(|&cell| distance_sq(ship.cell, cell) > 16)
+            .unwrap_or(end);
+        if shun.iter().any(|&(at, r)| distance_to_way_sq(at, ship.cell, turn) <= r * r) {
+            return None;
+        }
+        Some(turn)
     }
 }
 
@@ -124,7 +145,8 @@ pub(super) fn ferry(
         && buildings.iter().any(|(_,cell,_)| over_land(*cell))
         && (walkers.len()>=16 || state.trips.iter().any(|t|t.leg!=Leg::Returning));
     let crossing = (tuning.next_gen && !transports.is_empty()).then(||Crossing{
-        sim,profiles,dangers:Dangers::new(view,memory,profiles,&state.repulses),home:view.base_center,flank
+        sim,profiles,dangers:Dangers::new(view,memory,profiles,&state.repulses),home:view.base_center,flank,
+        bases: buildings.iter().map(|b| b.1).collect(),
     });
     let safety = crossing.as_ref();
     let over_water: &[(u64, (u16, u16), InternedId)] =
