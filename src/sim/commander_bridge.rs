@@ -454,6 +454,11 @@ pub fn player_can_build(
     .is_some()
 }
 
+/// Whether a legal yard reaches a useful sea without a friendly yard.
+pub fn additional_sea(sim: &Simulation, rules: &RuleSet, owner: InternedId, ty: &ObjectType) -> Option<bool> {
+    crate::sim::ai_base_building::shore_choice(sim, rules, owner, ty).map(|(_, useful)| useful)
+}
+
 /// Where a Construction Yard of `owner` would place a Naval Yard now
 /// (`HouseClass__AI_FindBasePlacement @ 0x005060B0`, naval branch).
 pub fn naval_base_placement(

@@ -1556,18 +1556,18 @@ pub(crate) fn think_keeping(
                 .iter()
                 .take(3)
                 .any(|&reach| reaches(sim, reach, home, 5));
-        let yard = view
+        let mut yards = view
             .own
             .iter()
-            .find(|object| {
+            .filter(|object| {
                 profiles
                     .get(object.type_id)
                     .is_some_and(|p| p.naval_factory)
             })
             .map(|object| object.cell);
-        let naval_reach = yard
-            .and_then(|yard| zone_cell(sim, MovementZone::Water, yard))
+        let connects = |yard| zone_cell(sim, MovementZone::Water, yard)
             .is_some_and(|from| reachable_near(sim, MovementZone::Water, from, home, 14).is_some());
+        let naval_reach = if tuning.next_gen { yards.any(connects) } else { yards.next().is_some_and(connects) };
         if state.land_reach != Some(land_reach) || state.naval_reach != Some(naval_reach) {
             log.push(format!(
                 "reach enemy base {:?}: land={} water={}",
