@@ -971,8 +971,9 @@ pub(super) fn manage_mcv(
         })
         .count();
     let needs_coastal_yard =
-        naval_yards == 0 && ((!land_reach && !yard_can_build_naval(sim, rules, view.owner))
-            || (tuning.next_gen && !yards.is_empty() && blocked_shipyard(sim, rules, view)));
+        !land_reach && naval_yards == 0 && !yard_can_build_naval(sim, rules, view.owner);
+    let retry_coast = tuning.next_gen && !needs_coastal_yard && naval_yards == 0
+        && !yards.is_empty() && blocked_shipyard(sim, rules, view);
 
     let has_buildings = view.own.iter().any(|object| object.kind.building());
 
@@ -984,6 +985,10 @@ pub(super) fn manage_mcv(
         let reach = reach_of(sim, profiles, mcv);
         let lifted = LiftedUnit::of(sim, mcv.id);
         let can_here = can_deploy_at(sim, rules, building_ty, mcv.cell, Some(&lifted));
+        // A failed shore search must leave the regular expansion plan intact.
+        let needs_coastal_yard = needs_coastal_yard || (retry_coast
+            && coastal_mcv_site(sim, view, rules, reach, Some(mcv.id), building_ty,
+                mcv.cell, 45, enemy_home, tuning.shore_check).is_some());
         let here_reaches_water = shipyard_footprint(sim, rules, view.owner)
             .is_some_and(|fp| shipyard_water_near(sim, rules, mcv.cell, fp).is_some());
         let mut ore_trip = false;
