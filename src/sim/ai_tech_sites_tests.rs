@@ -20,9 +20,10 @@ fn tech_rules_with_mobile_base(mobile: bool) -> RuleSet {
          [Countries]\n0=Americans\n1=Russians\n\
          [Americans]\nSide=GDI\n[Russians]\nSide=Nod\n\
          [InfantryTypes]\n[AircraftTypes]\n[VehicleTypes]\n\
-         [BuildingTypes]\n0=YARD\n1=REFN\n2=WEAP\n3=LAB\n4=REACTOR\n5=POWR\n6=PILL\n7=DEPOT\n8=WALL\n9=CLON\n10=BARR\n11=VAULT\n12=AIRPORT\n13=AA\n14=SILO\n\
+         [BuildingTypes]\n0=YARD\n1=REFN\n2=WEAP\n3=LAB\n4=REACTOR\n5=POWR\n6=PILL\n7=DEPOT\n8=WALL\n9=CLON\n10=BARR\n11=VAULT\n12=AIRPORT\n13=AA\n14=SILO\n15=PROTECTED\n\
          [SuperWeaponTypes]\n0=ParaDropSpecial\n1=NukeSpecial\n\
          [ParaDropSpecial]\nType=ParaDrop\n[NukeSpecial]\nType=MultiMissile\n\
+         [PROTECTED]\nStrength=400\nIsBaseDefense=yes\nAntiInfantryValue=10\nSuperWeapon=NukeSpecial\n\
          [SILO]\nStrength=500\nNeedsEngineer=yes\nSuperWeapon=NukeSpecial\nBaseNormal=yes\n\
          [AA]\nStrength=500\nIsBaseDefense=yes\nAntiAirValue=10\n[AIRPORT]\nStrength=500\nNeedsEngineer=yes\nSuperWeapon=ParaDropSpecial\nBaseNormal=yes\n\
          [YARD]\nStrength=1000\nCost=3000\nOwner=Americans,Russians\nConstructionYard=yes\nFactory=BuildingType\nTechLevel=1\n\
@@ -1708,6 +1709,9 @@ fn cover_a_forward_airport_only_after_guarding_home() {
     let tower = rules.object_in_category(crate::rules::object_type::ObjectCategory::Building, "PILL").unwrap();
     assert!(tech_site(&sim, &rules, owner, tower).is_none());
     sim.spawn_object("PILL", "Russians", 34, 31, 0, &rules).unwrap();
+    let protected = rules.object("PROTECTED").unwrap();
+    assert!(protected.is_base_defense && protected.super_weapon.is_some());
+    assert!(tech_site(&sim, &rules, owner, protected).is_none());
     let site = tech_site(&sim, &rules, owner, tower).unwrap();
     assert!(site.0 > 49 && site.0 <= 54);
     sim.spawn_object("PILL", "Russians", site.0 as u16, site.1 as u16, 0, &rules).unwrap();

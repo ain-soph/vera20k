@@ -389,7 +389,9 @@ fn provides_paradrop(rules: &RuleSet, building: &ObjectType) -> bool {
 /// Cover a captured forward airport once the base has a tower of its own.
 fn airport_cover(test: &OpenSiteTest) -> Option<(i16, i16)> {
     let ty = test.ty;
-    if !ty.is_base_defense || ty.wall || ty.naval
+    if !ty.is_base_defense || ty.wall || ty.gate || ty.naval
+        || ty.refinery || ty.construction_yard
+        || crate::sim::superweapon::type_super_weapons(ty).next().is_some()
         || (ty.anti_armor_value <= 0 && ty.anti_infantry_value <= 0)
         || !tuning(test.houses, test.rules, test.owner)?.next_gen {
         return None;
